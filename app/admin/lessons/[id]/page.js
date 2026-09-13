@@ -8,7 +8,6 @@ import {
   doc,
   getDoc,
   getDocs,
-  orderBy,
   query,
   where,
 } from "firebase/firestore";
@@ -22,6 +21,7 @@ export default function LessonSubmissions() {
   const [lesson, setLesson] = useState(null);
   const [submissions, setSubmissions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
@@ -38,17 +38,25 @@ export default function LessonSubmissions() {
 
   async function load() {
     setLoading(true);
-    const lessonSnap = await getDoc(doc(db, "lessons", id));
-    setLesson(lessonSnap.exists() ? { id: lessonSnap.id, ...lessonSnap.data() } : null);
+    setLoadError("");
+    try {
+      const lessonSnap = await getDoc(doc(db, "lessons", id));
+      setLesson(lessonSnap.exists() ? { id: lessonSnap.id, ...lessonSnap.data() } : null);
 
-    const q = query(
-      collection(db, "submissions"),
-      where("lessonId", "==", id),
-      orderBy("submittedAt", "desc")
-    );
-    const snap = await getDocs(q);
-    setSubmissions(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    setLoading(false);
+      // where + 다른 필드 orderBy 조합은 Firestore 복합 인덱스가 필요해서,
+      // 인덱스가 없으면 이 요청이 계속 실패했습니다(그래서 로딩이 안 끝났음).
+      // orderBy 없이 가져온 뒤 여기서 정렬하면 인덱스 없이도 동작합니다.
+      const q = query(collection(db, "submissions"), where("lessonId", "==", id));
+      const snap = await getDocs(q);
+      const subs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      subs.sort((a, b) => (b.submittedAt?.toMillis?.() ?? 0) - (a.submittedAt?.toMillis?.() ?? 0));
+      setSubmissions(subs);
+    } catch (err) {
+      console.error(err);
+      setLoadError("제출 현황을 불러오지 못했습니다: " + err.message);
+    } finally {
+      setLoading(false);
+    }
   }
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
@@ -90,9 +98,14 @@ export default function LessonSubmissions() {
       </div>
 
       <h1>{lesson.title}</h1>
-      <p className="copy-link" style={{ marginBottom: 24 }}>
+      <p className="copy-link" style={{ marginBottom: 8 }}>
         학생 공유 링크: {origin}/lesson/{lesson.id}
       </p>
+      <p style={{ marginBottom: 24 }}>
+        <Link href={`/admin/lessons/${lesson.id}/edit`}>이 수업 수정하기</Link>
+      </p>
+
+      {loadError && <p className="error-text">{loadError}</p>}
 
       <div className="section">
         <h3>제출 현황 ({submissions.length}건)</h3>
