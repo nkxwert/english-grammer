@@ -1,0 +1,309 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useParams } from "next/navigation";
+import Link from "next/link";
+import { addDoc, collection, doc, getDoc, serverTimestamp } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import LoadingOverlay from "@/components/LoadingOverlay";
+
+export default function LessonPractice() {
+  const { id } = useParams();
+  const [lesson, setLesson] = useState(undefined); // undefined = 로딩중, null = 없음
+  const [studentName, setStudentName] = useState("");
+  const [studentNumber, setStudentNumber] = useState("");
+  const [nameConfirmed, setNameConfirmed] = useState(false);
+
+  const [answers, setAnswers] = useState({});
+  const [results, setResults] = useState({});
+  const [grading, setGrading] = useState(false);
+  const [completedCount, setCompletedCount] = useState(0);
+  const [totalCount, setTotalCount] = useState(0);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [copiedId, setCopiedId] = useState(null);
+  const timerRef = useRef(null);
+
+  useEffect(() => {
+    if (!id) return;
+    (async () => {
+      try {
+        const snap = await getDoc(doc(db, "lessons", id));
+        setLesson(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+      } catch (err) {
+        console.error(err);
+        setLesson(null);
+      }
+    })();
+  }, [id]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, []);
+
+  const allFilled = useMemo(() => {
+    if (!lesson) return false;
+    return lesson.grammarPoints.every((p) => (answers[p.id] || "").trim());
+  }, [lesson, answers]);
+
+  const allAttempted = useMemo(() => {
+    if (!lesson) return false;
+    return lesson.grammarPoints.every((p) => !!results[p.id]);
+  }, [lesson, results]);
+
+  async function gradeOnePoint(point) {
+    const answer = (answers[point.id] || "").trim();
+    try {
+      const res = await fetch("/api/grade", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          korean: point.korean,
+          modelAnswer: point.modelAnswer,
+          grammarCategory: point.grammarCategory,
+          grammarDetail: point.grammarDetail,
+          studentAnswer: answer,
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok || data.error) {
+        const err = new Error(data.error || "채점 서버 오류");
+        err.status = res.status;
+        err.raw = data.raw || data.detail || JSON.stringify(data);
+        throw err;
+      }
+
+      setResults((prev) => ({ ...prev, [point.id]: data }));
+
+      try {
+        await addDoc(collection(db, "submissions"), {
+          lessonId: lesson.id,
+          grammarPointId: point.id,
+          studentName: studentName.trim(),
+          studentNumber: studentNumber.trim(),
+          studentAnswer: answer,
+          aiFeedback: data,
+          submittedAt: serverTimestamp(),
+        });
+      } catch (fireErr) {
+        console.error("제출 기록 저장 실패:", fireErr);
+      }
+    } catch (err) {
+      setResults((prev) => ({
+        ...prev,
+        [point.id]: {
+          error: true,
+          message: err.message,
+          status: err.status,
+          raw: err.raw,
+          timestamp: new Date().toISOString(),
+        },
+      }));
+    } finally {
+      setCompletedCount((c) => c + 1);
+    }
+  }
+
+  async function handleGradeAll() {
+    if (grading || !allFilled) return;
+
+    setGrading(true);
+    setCompletedCount(0);
+    setTotalCount(lesson.grammarPoints.length);
+    setElapsedMs(0);
+
+    const startTime = performance.now();
+    timerRef.current = setInterval(() => {
+      setElapsedMs(Math.round(performance.now() - startTime));
+    }, 100);
+
+    await Promise.all(lesson.grammarPoints.map((p) => gradeOnePoint(p)));
+
+    clearInterval(timerRef.current);
+    setElapsedMs(Math.round(performance.now() - startTime));
+    setGrading(false);
+  }
+
+  function handleRetry() {
+    setAnswers({});
+    setResults({});
+    setCompletedCount(0);
+    setTotalCount(0);
+    setElapsedMs(0);
+  }
+
+  function copyError(point, err) {
+    const text = [
+      "[채점 오류]",
+      `문제: ${point.korean}`,
+      `시간: ${err.timestamp || ""}`,
+      `상태 코드: ${err.status ?? "-"}`,
+      `메시지: ${err.message || ""}`,
+      err.raw ? `세부: ${typeof err.raw === "string" ? err.raw : JSON.stringify(err.raw)}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(() => {
+        setCopiedId(point.id);
+        setTimeout(() => setCopiedId((c) => (c === point.id ? null : c)), 1500);
+      });
+    }
+  }
+
+  if (lesson === undefined) {
+    return <LoadingOverlay label="수업을 불러오는 중..." />;
+  }
+
+  if (lesson === null) {
+    return (
+      <div className="page">
+        <p>수업을 찾을 수 없습니다. 링크를 다시 확인해주세요.</p>
+      </div>
+    );
+  }
+
+  if (!nameConfirmed) {
+    return (
+      <div className="page">
+        <div className="topbar">
+          <div className="brand">영작 연습장</div>
+        </div>
+        <h1>{lesson.title}</h1>
+        <div className="card" style={{ maxWidth: 400 }}>
+          <div className="field">
+            <label htmlFor="name">이름</label>
+            <input
+              id="name"
+              type="text"
+              value={studentName}
+              onChange={(e) => setStudentName(e.target.value)}
+              placeholder="예: 김민준"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="studentNumber">학번</label>
+            <input
+              id="studentNumber"
+              type="text"
+              value={studentNumber}
+              onChange={(e) => setStudentNumber(e.target.value)}
+              placeholder="예: 10203"
+            />
+          </div>
+          <button
+            className="btn"
+            disabled={!studentName.trim() || !studentNumber.trim()}
+            onClick={() => setNameConfirmed(true)}
+          >
+            시작하기
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page">
+      {grading && (
+        <LoadingOverlay
+          label={`채점 중입니다 (${completedCount}/${totalCount})`}
+          sublabel={`${elapsedMs}ms 경과`}
+        />
+      )}
+
+      <div className="topbar">
+        <div className="brand">영작 연습장</div>
+        <div className="muted">{studentName} · {studentNumber}</div>
+      </div>
+
+      <h1>{lesson.title}</h1>
+
+      <div className="section">
+        <h3>수업 본문</h3>
+        {allAttempted ? (
+          <details>
+            <summary style={{ cursor: "pointer", marginBottom: 8 }}>수업 본문 보기</summary>
+            <div className="card" style={{ whiteSpace: "pre-wrap" }}>{lesson.bodyText}</div>
+          </details>
+        ) : (
+          <div className="locked-box">
+            모든 문제를 채점받은 뒤에 본문을 볼 수 있습니다.
+          </div>
+        )}
+      </div>
+
+      <div className="section">
+        <h3>문법 문장 영작하기</h3>
+        {lesson.grammarPoints.map((point, idx) => {
+          const result = results[point.id];
+          return (
+            <div key={point.id} className="card">
+              <div className="korean-sentence">{idx + 1}. {point.korean}</div>
+              <textarea
+                value={answers[point.id] || ""}
+                onChange={(e) =>
+                  setAnswers((prev) => ({ ...prev, [point.id]: e.target.value }))
+                }
+                placeholder="영어로 작문하세요"
+                disabled={grading || !!result}
+              />
+
+              {result && result.error && (
+                <div className="feedback incorrect">
+                  <p>채점 중 오류가 발생했습니다: {result.message}</p>
+                  <button className="error-copy-btn" onClick={() => copyError(point, result)}>
+                    {copiedId === point.id ? "복사됨!" : "에러 복사하기"}
+                  </button>
+                </div>
+              )}
+
+              {result && !result.error && (
+                <div className={`feedback ${result.isCorrect ? "correct" : "incorrect"}`}>
+                  {point.grammarCategory && (
+                    <div className="grammar-note">{point.grammarCategory}</div>
+                  )}
+                  {point.grammarDetail && (
+                    <p className="muted" style={{ marginBottom: 8 }}>{point.grammarDetail}</p>
+                  )}
+                  <div className={`score ${result.isCorrect ? "correct" : "incorrect"}`}>
+                    {result.score}/10
+                  </div>
+                  <p style={{ marginTop: 8 }}>{result.explanation}</p>
+                  {result.suggestion && (
+                    <p className="muted" style={{ marginTop: 8 }}>
+                      제안: {result.suggestion}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {!allAttempted && (
+          <div style={{ marginTop: 24, textAlign: "center" }}>
+            <button className="btn btn-accent" onClick={handleGradeAll} disabled={grading || !allFilled}>
+              {grading ? "채점 중..." : "채점하기"}
+            </button>
+            {!allFilled && (
+              <p className="muted" style={{ marginTop: 8 }}>
+                모든 문제에 답을 작성해야 채점할 수 있어요.
+              </p>
+            )}
+          </div>
+        )}
+
+        {allAttempted && (
+          <div className="bottom-actions">
+            <Link href="/" className="btn btn-outline">홈 화면으로</Link>
+            <button className="btn" onClick={handleRetry}>다시 하기</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

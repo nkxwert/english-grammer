@@ -1,0 +1,134 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { onAuthStateChanged } from "firebase/auth";
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  orderBy,
+  query,
+  where,
+} from "firebase/firestore";
+import Link from "next/link";
+import { auth, db } from "@/lib/firebase";
+
+export default function LessonSubmissions() {
+  const { id } = useParams();
+  const router = useRouter();
+  const [user, setUser] = useState(undefined);
+  const [lesson, setLesson] = useState(null);
+  const [submissions, setSubmissions] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      if (!u) router.push("/admin/login");
+    });
+    return unsub;
+  }, [router]);
+
+  useEffect(() => {
+    if (!user || !id) return;
+    load();
+  }, [user, id]);
+
+  async function load() {
+    setLoading(true);
+    const lessonSnap = await getDoc(doc(db, "lessons", id));
+    setLesson(lessonSnap.exists() ? { id: lessonSnap.id, ...lessonSnap.data() } : null);
+
+    const q = query(
+      collection(db, "submissions"),
+      where("lessonId", "==", id),
+      orderBy("submittedAt", "desc")
+    );
+    const snap = await getDocs(q);
+    setSubmissions(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    setLoading(false);
+  }
+
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+
+  if (user === undefined || loading) {
+    return (
+      <div className="page">
+        <p className="muted">불러오는 중...</p>
+      </div>
+    );
+  }
+
+  if (!lesson) {
+    return (
+      <div className="page">
+        <p>수업을 찾을 수 없습니다.</p>
+        <Link href="/admin" className="btn btn-outline">돌아가기</Link>
+      </div>
+    );
+  }
+
+  function pointLabel(gpId) {
+    const p = lesson.grammarPoints?.find((g) => g.id === gpId);
+    return p ? p.korean : gpId;
+  }
+
+  function pointCategory(gpId) {
+    const p = lesson.grammarPoints?.find((g) => g.id === gpId);
+    return p?.grammarCategory ?? "-";
+  }
+
+  return (
+    <div className="page">
+      <div className="topbar">
+        <div className="brand">영작 연습장 · 관리자</div>
+        <div className="actions">
+          <Link href="/admin">← 목록으로</Link>
+        </div>
+      </div>
+
+      <h1>{lesson.title}</h1>
+      <p className="copy-link" style={{ marginBottom: 24 }}>
+        학생 공유 링크: {origin}/lesson/{lesson.id}
+      </p>
+
+      <div className="section">
+        <h3>제출 현황 ({submissions.length}건)</h3>
+        {submissions.length === 0 ? (
+          <p className="muted">아직 제출된 답안이 없습니다.</p>
+        ) : (
+          <div className="card">
+            <table>
+              <thead>
+                <tr>
+                  <th>학번</th>
+                  <th>학생</th>
+                  <th>문장</th>
+                  <th>문법</th>
+                  <th>답안</th>
+                  <th>점수</th>
+                  <th>결과</th>
+                </tr>
+              </thead>
+              <tbody>
+                {submissions.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.studentNumber || "-"}</td>
+                    <td>{s.studentName}</td>
+                    <td>{pointLabel(s.grammarPointId)}</td>
+                    <td>{pointCategory(s.grammarPointId)}</td>
+                    <td>{s.studentAnswer}</td>
+                    <td>{s.aiFeedback?.score ?? "-"}/10</td>
+                    <td>{s.aiFeedback?.isCorrect ? "정답" : "재검토 필요"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
