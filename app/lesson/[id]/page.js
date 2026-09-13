@@ -38,7 +38,7 @@ export default function LessonPractice() {
 
   useEffect(() => {
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+      if (timerRef.current) cancelAnimationFrame(timerRef.current);
     };
   }, []);
 
@@ -115,13 +115,15 @@ export default function LessonPractice() {
     setElapsedMs(0);
 
     const startTime = performance.now();
-    timerRef.current = setInterval(() => {
+    const tick = () => {
       setElapsedMs(Math.round(performance.now() - startTime));
-    }, 100);
+      timerRef.current = requestAnimationFrame(tick);
+    };
+    timerRef.current = requestAnimationFrame(tick);
 
     await Promise.all(lesson.grammarPoints.map((p) => gradeOnePoint(p)));
 
-    clearInterval(timerRef.current);
+    cancelAnimationFrame(timerRef.current);
     setElapsedMs(Math.round(performance.now() - startTime));
     setGrading(false);
   }
@@ -211,7 +213,7 @@ export default function LessonPractice() {
       {grading && (
         <LoadingOverlay
           label={`채점 중입니다 (${completedCount}/${totalCount})`}
-          sublabel={`${elapsedMs}ms 경과`}
+          sublabel={`${elapsedMs}ms`}
         />
       )}
 

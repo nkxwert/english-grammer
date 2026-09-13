@@ -14,5 +14,12 @@ service cloud.firestore {
       allow create: if true;
       allow read, update, delete: if request.auth != null;
     }
+
+    // AI 설정(예: Gemini 생각 기능 on/off): 채점 서버 라우트가 로그인 없이
+    // 읽어야 하므로 읽기는 공개, 값 변경은 로그인한 관리자만 가능합니다.
+    match /settings/{settingId} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
   }
 }

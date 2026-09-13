@@ -6,10 +6,13 @@ import { onAuthStateChanged, signOut } from "firebase/auth";
 import {
   addDoc,
   collection,
+  doc,
+  getDoc,
   getDocs,
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
 } from "firebase/firestore";
 import Link from "next/link";
 import { auth, db } from "@/lib/firebase";
@@ -41,6 +44,9 @@ export default function AdminDashboard() {
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState("");
 
+  const [aiSettings, setAiSettings] = useState(null); // null = 로딩 중
+  const [savingAiSettings, setSavingAiSettings] = useState(false);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
@@ -52,7 +58,32 @@ export default function AdminDashboard() {
   useEffect(() => {
     if (!user) return;
     loadLessons();
+    loadAiSettings();
   }, [user]);
+
+  async function loadAiSettings() {
+    try {
+      const snap = await getDoc(doc(db, "settings", "ai"));
+      setAiSettings(snap.exists() ? snap.data() : { enableThinking: false });
+    } catch (err) {
+      console.error(err);
+      setAiSettings({ enableThinking: false });
+    }
+  }
+
+  async function toggleThinking() {
+    const next = { ...aiSettings, enableThinking: !aiSettings.enableThinking };
+    setAiSettings(next); // 먼저 화면에 반영
+    setSavingAiSettings(true);
+    try {
+      await setDoc(doc(db, "settings", "ai"), next, { merge: true });
+    } catch (err) {
+      console.error(err);
+      setAiSettings((prev) => ({ ...prev, enableThinking: !next.enableThinking })); // 실패 시 되돌리기
+    } finally {
+      setSavingAiSettings(false);
+    }
+  }
 
   async function loadLessons() {
     setLoadingLessons(true);
@@ -209,6 +240,31 @@ export default function AdminDashboard() {
         <div className="card" style={{ marginBottom: 24, borderColor: "var(--good)" }}>
           <p style={{ marginBottom: 8 }}>수업이 생성되었습니다. 학생에게 아래 링크를 공유하세요.</p>
           <p className="copy-link">{origin}/lesson/{newLessonId}</p>
+        </div>
+      )}
+
+      {aiSettings && (
+        <div className="section">
+          <h1>AI 설정</h1>
+          <div className="card">
+            <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={!!aiSettings.enableThinking}
+                onChange={toggleThinking}
+                disabled={savingAiSettings}
+                style={{ width: "auto" }}
+              />
+              Gemini 생각(thinking) 기능 사용
+            </label>
+            <p className="muted" style={{ marginTop: 8 }}>
+              꺼두면(기본값) Gemini가 채점/문장 생성 전 내부 사고에 토큰을 쓰지 않고
+              바로 답을 냅니다. 이 설정을 안 켜면 응답이 중간에 잘리는 문제를 피할 수
+              있어요. 켜면 채점 품질이 조금 더 좋아질 수 있지만 토큰(비용)도 더 들고,
+              토큰이 부족하면 다시 응답이 잘릴 수 있습니다. Anthropic을 쓰는 경우엔
+              이 설정과 무관합니다. 저장은 즉시 반영되며 재배포가 필요 없습니다.
+            </p>
+          </div>
         </div>
       )}
 
