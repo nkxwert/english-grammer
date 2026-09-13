@@ -112,33 +112,46 @@ export default function LessonSubmissions() {
         {submissions.length === 0 ? (
           <p className="muted">아직 제출된 답안이 없습니다.</p>
         ) : (
-          <div className="card">
-            <table>
-              <thead>
-                <tr>
-                  <th>학번</th>
-                  <th>학생</th>
-                  <th>문장</th>
-                  <th>문법</th>
-                  <th>답안</th>
-                  <th>점수</th>
-                  <th>결과</th>
-                </tr>
-              </thead>
-              <tbody>
-                {submissions.map((s) => (
-                  <tr key={s.id}>
-                    <td>{s.studentNumber || "-"}</td>
-                    <td>{s.studentName}</td>
-                    <td>{pointLabel(s.grammarPointId)}</td>
-                    <td>{pointCategory(s.grammarPointId)}</td>
-                    <td>{s.studentAnswer}</td>
-                    <td>{s.aiFeedback?.score ?? "-"}/10</td>
-                    <td>{s.aiFeedback?.isCorrect ? "정답" : "재검토 필요"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div>
+            {submissions.map((s) => (
+              <div key={s.id} className="card">
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "baseline",
+                    flexWrap: "wrap",
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ fontWeight: 500 }}>
+                    {s.studentName}{" "}
+                    <span className="muted">({s.studentNumber || "학번 없음"})</span>
+                  </div>
+                  <div
+                    className={`score ${s.aiFeedback?.isCorrect ? "correct" : "incorrect"}`}
+                  >
+                    {s.aiFeedback?.score ?? "-"}/10
+                  </div>
+                </div>
+
+                <div className="grammar-note" style={{ marginTop: 10 }}>
+                  {pointCategory(s.grammarPointId)}
+                </div>
+
+                <p className="muted" style={{ marginTop: 8, marginBottom: 2 }}>
+                  {pointLabel(s.grammarPointId)}
+                </p>
+                <p style={{ margin: 0 }}>{s.studentAnswer}</p>
+
+                <p
+                  className="muted"
+                  style={{ marginTop: 8, marginBottom: 0, fontSize: 13 }}
+                >
+                  {s.aiFeedback?.isCorrect ? "정답" : "재검토 필요"}
+                </p>
+              </div>
+            ))}
           </div>
         )}
       </div>

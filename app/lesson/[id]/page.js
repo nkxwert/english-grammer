@@ -168,6 +168,14 @@ export default function LessonPractice() {
     );
   }
 
+  if (lesson.hidden) {
+    return (
+      <div className="page">
+        <p>이 수업은 현재 비공개 상태입니다. 선생님께 문의해주세요.</p>
+      </div>
+    );
+  }
+
   if (!nameConfirmed) {
     return (
       <div className="page">

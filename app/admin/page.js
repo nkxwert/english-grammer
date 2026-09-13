@@ -14,6 +14,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
 } from "firebase/firestore";
 import Link from "next/link";
@@ -55,7 +56,10 @@ export default function AdminDashboard() {
     try {
       const q = query(collection(db, "lessons"), orderBy("createdAt", "desc"));
       const snap = await getDocs(q);
-      setLessons(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      // 숨긴 수업은 맨 아래로 (Array.sort는 안정 정렬이라 그룹 내 순서는 유지됨)
+      list.sort((a, b) => (a.hidden ? 1 : 0) - (b.hidden ? 1 : 0));
+      setLessons(list);
     } catch (err) {
       console.error(err);
       setLessonsError("수업 목록을 불러오지 못했습니다: " + err.message);
@@ -122,6 +126,15 @@ export default function AdminDashboard() {
       loadLessons();
     } catch (err) {
       alert("삭제 중 오류가 발생했습니다: " + err.message);
+    }
+  }
+
+  async function handleToggleHidden(lessonId, currentlyHidden) {
+    try {
+      await updateDoc(doc(db, "lessons", lessonId), { hidden: !currentlyHidden });
+      loadLessons();
+    } catch (err) {
+      alert("변경 중 오류가 발생했습니다: " + err.message);
     }
   }
 
@@ -198,7 +211,9 @@ export default function AdminDashboard() {
             {lessons.map((l) => (
               <div key={l.id} className="lesson-list-item">
                 <div>
-                  <div style={{ fontWeight: 500 }}>{l.title}</div>
+                  <div style={{ fontWeight: 500, color: l.hidden ? "var(--muted)" : "inherit" }}>
+                    {l.title} {l.hidden && <span className="muted">(숨김)</span>}
+                  </div>
                   <div className="muted">문법 문장 {l.grammarPoints?.length ?? 0}개</div>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -208,6 +223,13 @@ export default function AdminDashboard() {
                   <Link href={`/admin/lessons/${l.id}/edit`} className="btn btn-outline">
                     수정
                   </Link>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => handleToggleHidden(l.id, l.hidden)}
+                  >
+                    {l.hidden ? "숨김 해제" : "숨기기"}
+                  </button>
                   <button
                     type="button"
                     className="btn btn-outline"

@@ -14,7 +14,10 @@ export default function Home() {
       try {
         const q = query(collection(db, "lessons"), orderBy("createdAt", "desc"));
         const snap = await getDocs(q);
-        setLessons(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...d.data() }))
+          .filter((l) => !l.hidden);
+        setLessons(list);
       } catch (err) {
         console.error(err);
         setLessons([]);
