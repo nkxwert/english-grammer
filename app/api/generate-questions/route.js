@@ -4,55 +4,67 @@ import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 
 export async function POST(request) {
   try {
-    const { bodyText, count } = await request.json();
+    const { bodyText, translationCount, orderCount, blankCount } = await request.json();
 
-    if (!bodyText || !bodyText.trim() || !count) {
-      return NextResponse.json({ error: "본문과 문항 개수가 필요합니다." }, { status: 400 });
+    if (!bodyText || !bodyText.trim()) {
+      return NextResponse.json({ error: "본문이 필요합니다." }, { status: 400 });
     }
 
-    const safeCount = Math.max(1, Math.min(20, Math.round(Number(count))));
+    const tCount = Math.max(0, Math.min(20, Math.round(Number(translationCount) || 0)));
+    const oCount = Math.max(0, Math.min(20, Math.round(Number(orderCount) || 0)));
+    const bCount = Math.max(0, Math.min(20, Math.round(Number(blankCount) || 0)));
+
+    if (tCount + oCount + bCount === 0) {
+      return NextResponse.json({ error: "최소 한 유형은 1개 이상이어야 합니다." }, { status: 400 });
+    }
+
     const categories = GRAMMAR_CATEGORIES.filter((c) => c !== OTHER_CATEGORY);
 
-    const systemPrompt = `당신은 한국 고등학교 영어 수업용 문법 영작 문제를 만드는 선생님입니다.
-관리자가 준 영어 본문에서, 학생에게 "한국어를 보고 영어로 다시 쓰기" 연습을 시킬
-문장을 고르는 것이 목표입니다.
+    const systemPrompt = `당신은 한국 고등학교 영어 수업용 문제를 만드는 선생님입니다.
+주어진 영어 본문을 바탕으로 아래 세 가지 유형의 문제를 지정된 개수만큼 만드세요.
+본문에 실제로 있는 문장을 최대한 활용하고, 필요하면 독립된 문장이 되도록 다듬으세요.
 
-이 학교에서 사용하는 문법 단원 분류는 다음과 같습니다. 각 문장마다 이 목록 중
-가장 관련 있는 것을 하나 골라 태그하세요:
-${categories.join(", ")}
+1. "translation" (한국어를 보고 영어로 다시 쓰기): 문법 학습 가치가 높은 문장을 고르세요.
+   이 학교에서 사용하는 문법 단원 분류: ${categories.join(", ")}
+   각 항목: { "korean": "자연스러운 한국어 번역", "englishSentence": "원문 영어 문장",
+   "grammarCategory": "위 목록 중 하나", "grammarDetail": "이 문장에서 문법이 어떻게
+   쓰였는지 한 줄 설명" }
 
-문장을 고르는 기준:
-- 본문에 실제로 있는 문장을 그대로 쓰거나, 필요하면 앞뒤를 살짝 다듬어 독립된
-  문장으로 만드세요 (문법 구조 자체는 바꾸지 마세요).
-- 문법적으로 학습 가치가 높은 문장을 우선하고, 가능하면 서로 다른 문법
-  카테고리가 되도록 다양하게 고르세요 (본문 특성상 겹칠 수밖에 없다면 겹쳐도 됨).
-- 너무 짧아서 문법 포인트가 드러나지 않는 문장(단순 인사말 등)은 피하세요.
+2. "order" (단어를 섞어서 원래 순서로 맞추기): 어순 학습에 도움이 되면서 너무 길지
+   않은 문장을 고르세요 (단어 3~8개 정도가 적당).
+   각 항목: { "sentence": "정답 문장 그대로" }
 
-각 문장마다 다음을 만드세요:
-- "englishSentence": 본문에서 가져온(또는 다듬은) 영어 문장 원문
-- "korean": 그 문장의 자연스러운 한국어 번역. 학생은 이 한국어만 보고 영어로
-  다시 작문해야 하므로, 원문의 문법 구조를 유추할 수 있을 만큼 정확해야 합니다.
-- "grammarCategory": 위 목록 중 하나 (정확히 목록에 있는 표현 그대로)
-- "grammarDetail": 이 문장에서 그 문법이 구체적으로 어떻게 쓰였는지 한 줄 설명
+3. "blank" (문장에서 단어 1~3개를 빈칸으로 만들기): 문법/어휘적으로 학습 가치가 있는
+   단어를 골라 빈칸으로 만드세요. 관사나 대명사처럼 너무 쉬운 단어는 피하세요.
+   각 항목: { "sentence": "원문 문장 그대로", "blanks": [
+     { "word": "문장에 실제로 등장하는 형태의 단어(빈칸이 될 정답)",
+       "transform": true 또는 false,
+       "boxWord": "학생에게 힌트로 보여줄 단어 - transform이 false면 word와 동일,
+                   true면 원형/기본형 등 다른 형태(예: 정답이 'loved'면 boxWord는 'love')" }
+   ] }
 
-반드시 아래 JSON 배열 형식으로만 응답하세요. 다른 텍스트, 설명, 코드블록 없이:
-[
-  { "englishSentence": "...", "korean": "...", "grammarCategory": "...", "grammarDetail": "..." }
-]
-정확히 ${safeCount}개를 만드세요. 본문에 그만큼 다룰 만한 문장이 부족하면 만들 수 있는
-만큼만 만들고 억지로 채우지 마세요.`;
+반드시 아래 JSON 형식으로만 응답하세요. 다른 텍스트, 설명, 코드블록 없이:
+{
+  "translation": [ ... ],
+  "order": [ ... ],
+  "blank": [ ... ]
+}
+translation은 정확히 ${tCount}개, order는 정확히 ${oCount}개, blank는 정확히 ${bCount}개
+만드세요. 개수가 0인 유형은 빈 배열 []로 응답하세요. 본문에 그만큼 다룰 만한 내용이
+부족하면 만들 수 있는 만큼만 만들고 억지로 채우지 마세요.`;
 
-    const userPrompt = `본문:\n${bodyText.trim()}\n\n문항 개수: ${safeCount}개`;
+    const userPrompt = `본문:\n${bodyText.trim()}\n\ntranslation ${tCount}개, order ${oCount}개, blank ${bCount}개`;
 
+    const totalCount = tCount + oCount + bCount;
     const rawText = await callAI(systemPrompt, userPrompt, {
-      maxTokens: Math.min(4000, safeCount * 220 + 300),
+      maxTokens: Math.min(6000, totalCount * 220 + 400),
     });
 
     const cleaned = rawText.replace(/```json|```/g, "").trim();
 
-    let items;
+    let parsed;
     try {
-      items = JSON.parse(cleaned);
+      parsed = JSON.parse(cleaned);
     } catch (parseErr) {
       console.error("JSON parse failed:", cleaned);
       return NextResponse.json(
@@ -61,22 +73,42 @@ ${categories.join(", ")}
       );
     }
 
-    if (!Array.isArray(items)) {
-      return NextResponse.json({ error: "생성 결과 형식이 올바르지 않습니다." }, { status: 502 });
-    }
+    // 한쪽 배열이 깨져 있어도 나머지는 살리기 위해 각각 개별적으로 안전하게 처리합니다.
+    const translation = Array.isArray(parsed.translation)
+      ? parsed.translation
+          .filter((it) => it && it.korean && it.englishSentence)
+          .map((it) => ({
+            korean: String(it.korean).trim(),
+            englishSentence: String(it.englishSentence).trim(),
+            grammarCategory: categories.includes(it.grammarCategory)
+              ? it.grammarCategory
+              : String(it.grammarCategory || "").trim() || OTHER_CATEGORY,
+            grammarDetail: it.grammarDetail ? String(it.grammarDetail).trim() : "",
+          }))
+      : [];
 
-    const cleanItems = items
-      .filter((it) => it && it.englishSentence && it.korean)
-      .map((it) => ({
-        englishSentence: String(it.englishSentence).trim(),
-        korean: String(it.korean).trim(),
-        grammarCategory: categories.includes(it.grammarCategory)
-          ? it.grammarCategory
-          : String(it.grammarCategory || "").trim() || OTHER_CATEGORY,
-        grammarDetail: it.grammarDetail ? String(it.grammarDetail).trim() : "",
-      }));
+    const order = Array.isArray(parsed.order)
+      ? parsed.order
+          .filter((it) => it && it.sentence && String(it.sentence).trim().split(/\s+/).length >= 2)
+          .map((it) => ({ sentence: String(it.sentence).trim() }))
+      : [];
 
-    return NextResponse.json({ items: cleanItems });
+    const blank = Array.isArray(parsed.blank)
+      ? parsed.blank
+          .filter((it) => it && it.sentence && Array.isArray(it.blanks) && it.blanks.length > 0)
+          .map((it) => ({
+            sentence: String(it.sentence).trim(),
+            blanks: it.blanks
+              .filter((b) => b && b.word)
+              .map((b) => ({
+                word: String(b.word).trim(),
+                transform: !!b.transform,
+                boxWord: b.boxWord ? String(b.boxWord).trim() : String(b.word).trim(),
+              })),
+          }))
+      : [];
+
+    return NextResponse.json({ translation, order, blank });
   } catch (err) {
     console.error(err);
     return NextResponse.json(

@@ -78,14 +78,22 @@ export default function LessonSubmissions() {
     );
   }
 
-  function pointLabel(gpId) {
-    const p = lesson.grammarPoints?.find((g) => g.id === gpId);
-    return p ? p.korean : gpId;
-  }
+  function lookupQuestion(gpId) {
+    const gp = lesson.grammarPoints?.find((g) => g.id === gpId);
+    if (gp) return { label: gp.korean, category: gp.grammarCategory || "-" };
 
-  function pointCategory(gpId) {
-    const p = lesson.grammarPoints?.find((g) => g.id === gpId);
-    return p?.grammarCategory ?? "-";
+    const bq = lesson.blankQuestions?.find((q) => q.id === gpId);
+    if (bq) {
+      const label = bq.parts
+        .map((p) => (p.type === "text" ? p.value : "____"))
+        .join(" ");
+      return { label, category: "단어 넣기" };
+    }
+
+    const oq = lesson.orderQuestions?.find((q) => q.id === gpId);
+    if (oq) return { label: oq.words.join(" "), category: "순서 맞추기" };
+
+    return { label: gpId, category: "-" };
   }
 
   return (
@@ -113,45 +121,48 @@ export default function LessonSubmissions() {
           <p className="muted">아직 제출된 답안이 없습니다.</p>
         ) : (
           <div>
-            {submissions.map((s) => (
-              <div key={s.id} className="card">
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "baseline",
-                    flexWrap: "wrap",
-                    gap: 8,
-                  }}
-                >
-                  <div style={{ fontWeight: 500 }}>
-                    {s.studentName}{" "}
-                    <span className="muted">({s.studentNumber || "학번 없음"})</span>
-                  </div>
+            {submissions.map((s) => {
+              const q = lookupQuestion(s.grammarPointId);
+              return (
+                <div key={s.id} className="card">
                   <div
-                    className={`score ${s.aiFeedback?.isCorrect ? "correct" : "incorrect"}`}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "baseline",
+                      flexWrap: "wrap",
+                      gap: 8,
+                    }}
                   >
-                    {s.aiFeedback?.score ?? "-"}/10
+                    <div style={{ fontWeight: 500 }}>
+                      {s.studentName}{" "}
+                      <span className="muted">({s.studentNumber || "학번 없음"})</span>
+                    </div>
+                    <div
+                      className={`score ${s.aiFeedback?.isCorrect ? "correct" : "incorrect"}`}
+                    >
+                      {s.aiFeedback?.score ?? "-"}/10
+                    </div>
                   </div>
+
+                  <div className="grammar-note" style={{ marginTop: 10 }}>
+                    {q.category}
+                  </div>
+
+                  <p className="muted" style={{ marginTop: 8, marginBottom: 2 }}>
+                    {q.label}
+                  </p>
+                  <p style={{ margin: 0 }}>{s.studentAnswer}</p>
+
+                  <p
+                    className="muted"
+                    style={{ marginTop: 8, marginBottom: 0, fontSize: 13 }}
+                  >
+                    {s.aiFeedback?.isCorrect ? "정답" : "재검토 필요"}
+                  </p>
                 </div>
-
-                <div className="grammar-note" style={{ marginTop: 10 }}>
-                  {pointCategory(s.grammarPointId)}
-                </div>
-
-                <p className="muted" style={{ marginTop: 8, marginBottom: 2 }}>
-                  {pointLabel(s.grammarPointId)}
-                </p>
-                <p style={{ margin: 0 }}>{s.studentAnswer}</p>
-
-                <p
-                  className="muted"
-                  style={{ marginTop: 8, marginBottom: 0, fontSize: 13 }}
-                >
-                  {s.aiFeedback?.isCorrect ? "정답" : "재검토 필요"}
-                </p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

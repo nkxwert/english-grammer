@@ -1,0 +1,106 @@
+"use client";
+
+// 문장을 공백 기준으로 토큰화하고, 각 토큰의 뒤에 붙은 문장부호(.,!?;:)는
+// 분리해서 따로 보관합니다 (정답 비교 시 문장부호가 방해되지 않도록).
+export function tokenizeForBlanks(sentence) {
+  return sentence
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((raw, i) => {
+      const m = raw.match(/^([^.,!?;:]*)([.,!?;:]*)$/);
+      const core = m && m[1] ? m[1] : raw;
+      const trailing = m ? m[2] : "";
+      return { key: i, core, trailing, isBlank: false, transform: false, boxWord: core };
+    });
+}
+
+export default function BlankQuestionEditor({ sentence, tokens, onChangeSentence, onChangeTokens, onRemove }) {
+  function handleSentenceChange(value) {
+    onChangeSentence(value);
+    onChangeTokens(tokenizeForBlanks(value));
+  }
+
+  function toggleBlank(key) {
+    onChangeTokens(
+      tokens.map((t) =>
+        t.key === key ? { ...t, isBlank: !t.isBlank, transform: false, boxWord: t.core } : t
+      )
+    );
+  }
+
+  function toggleTransform(key) {
+    onChangeTokens(
+      tokens.map((t) => (t.key === key ? { ...t, transform: !t.transform, boxWord: t.core } : t))
+    );
+  }
+
+  function updateBoxWord(key, value) {
+    onChangeTokens(tokens.map((t) => (t.key === key ? { ...t, boxWord: value } : t)));
+  }
+
+  const blankCount = tokens.filter((t) => t.isBlank).length;
+
+  return (
+    <div className="card" style={{ marginBottom: 12, background: "var(--paper)" }}>
+      <div className="field">
+        <label>문장</label>
+        <textarea
+          value={sentence}
+          onChange={(e) => handleSentenceChange(e.target.value)}
+          rows={2}
+          placeholder="예: I love some flowers."
+        />
+      </div>
+
+      {tokens.length > 0 && (
+        <div className="field">
+          <label>빈칸으로 만들 단어를 누르세요 ({blankCount}개 선택됨)</label>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+            {tokens.map((t) => (
+              <div key={t.key}>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => toggleBlank(t.key)}
+                  style={{
+                    borderColor: t.isBlank ? "var(--accent)" : "var(--line)",
+                    color: t.isBlank ? "var(--accent)" : "inherit",
+                  }}
+                >
+                  {t.core}
+                  {t.trailing}
+                </button>
+                {t.isBlank && (
+                  <div style={{ marginTop: 6, fontSize: 13 }}>
+                    <label style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: 0 }}>
+                      <input
+                        type="checkbox"
+                        checked={t.transform}
+                        onChange={() => toggleTransform(t.key)}
+                        style={{ width: "auto" }}
+                      />
+                      변형
+                    </label>
+                    {t.transform && (
+                      <input
+                        type="text"
+                        value={t.boxWord}
+                        onChange={(e) => updateBoxWord(t.key, e.target.value)}
+                        placeholder="박스에 보여줄 단어"
+                        style={{ marginTop: 4, fontSize: 13, padding: "4px 6px" }}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <button type="button" className="btn btn-outline" onClick={onRemove} style={{ marginTop: 8 }}>
+        이 문제 삭제
+      </button>
+    </div>
+  );
+}

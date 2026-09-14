@@ -7,7 +7,7 @@ import { doc, getDoc, updateDoc } from "firebase/firestore";
 import Link from "next/link";
 import { auth, db } from "@/lib/firebase";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
-import LessonForm from "@/components/LessonForm";
+import LessonForm, { partsToEditable } from "@/components/LessonForm";
 
 export default function EditLesson() {
   const { id } = useParams();
@@ -84,6 +84,16 @@ export default function EditLesson() {
     };
   });
 
+  const initialBlankQuestions = (lesson.blankQuestions || []).map((q) => {
+    const { sentence, tokens } = partsToEditable(q.parts || []);
+    return { id: q.id || crypto.randomUUID(), sentence, tokens };
+  });
+
+  const initialOrderQuestions = (lesson.orderQuestions || []).map((q) => ({
+    id: q.id || crypto.randomUUID(),
+    sentence: (q.words || []).join(" "),
+  }));
+
   return (
     <div className="page">
       <div className="topbar">
@@ -98,6 +108,8 @@ export default function EditLesson() {
         initialTitle={lesson.title}
         initialBodyText={lesson.bodyText}
         initialPoints={initialPoints}
+        initialBlankQuestions={initialBlankQuestions}
+        initialOrderQuestions={initialOrderQuestions}
         onSave={handleSave}
         saving={saving}
         saveError={saveError}
