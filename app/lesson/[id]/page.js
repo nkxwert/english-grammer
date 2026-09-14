@@ -55,7 +55,7 @@ export default function LessonPractice() {
       const a = answers[q.id] || {};
       return q.parts.filter((p) => p.type === "blank").every((p) => (a[p.id] || "").trim());
     });
-    const oqOk = orderQuestions.every((q) => (answers[q.id] || []).length === q.words.length);
+    const oqOk = orderQuestions.every((q) => (answers[q.id] || "").trim());
     return gpOk && bqOk && oqOk;
   }, [lesson, answers, grammarPoints, blankQuestions, orderQuestions]);
 
@@ -163,16 +163,15 @@ export default function LessonPractice() {
   }
 
   async function gradeOneOrder(q) {
-    const a = answers[q.id] || [];
+    const typed = (answers[q.id] || "").trim();
+    const studentWords = typed.split(/\s+/).filter(Boolean);
     let correctCount = 0;
-    a.forEach((wordIdx, pos) => {
-      if (wordIdx === pos) correctCount += 1;
+    q.words.forEach((w, i) => {
+      if ((studentWords[i] || "").toLowerCase() === w.toLowerCase()) correctCount += 1;
     });
 
     const result = { correctCount, total: q.words.length };
     setResults((prev) => ({ ...prev, [q.id]: result }));
-
-    const studentSentence = a.map((wordIdx) => q.words[wordIdx]).join(" ");
 
     try {
       await addDoc(collection(db, "submissions"), {
@@ -181,7 +180,7 @@ export default function LessonPractice() {
         grammarPointId: q.id,
         studentName: studentName.trim(),
         studentNumber: studentNumber.trim(),
-        studentAnswer: studentSentence,
+        studentAnswer: typed,
         aiFeedback: {
           score: q.words.length ? Math.round((correctCount / q.words.length) * 10) : 0,
           isCorrect: correctCount === q.words.length,
@@ -401,7 +400,7 @@ export default function LessonPractice() {
               <p className="muted" style={{ marginBottom: 8 }}>{idx + 1}번</p>
               <OrderQuestionPlay
                 question={q}
-                value={answers[q.id]}
+                value={answers[q.id] || ""}
                 onChange={(v) => setAnswers((prev) => ({ ...prev, [q.id]: v }))}
                 disabled={grading || !!results[q.id]}
                 result={results[q.id]}

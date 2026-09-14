@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import WordBox from "@/components/WordBox";
 
 function shuffle(arr) {
   const a = [...arr];
@@ -11,61 +12,28 @@ function shuffle(arr) {
   return a;
 }
 
+// 수능 영어 "주어진 단어를 배열하시오" 문제와 같은 방식: 섞인 단어를 보기
+// 박스로 보여주고, 학생이 올바른 문장을 직접 입력합니다.
 export default function OrderQuestionPlay({ question, value, onChange, disabled, result }) {
-  // question.id가 바뀔 때만 새로 섞음 (같은 문제를 다시 렌더링해도 순서 유지)
-  const shuffledIdx = useMemo(
-    () => shuffle(question.words.map((_, idx) => idx)),
-    [question.id]
-  );
-
-  const chosen = value || [];
-  const pool = shuffledIdx.filter((idx) => !chosen.includes(idx));
-
-  function pick(idx) {
-    if (disabled) return;
-    onChange([...chosen, idx]);
-  }
-
-  function unpick(idx) {
-    if (disabled) return;
-    onChange(chosen.filter((i) => i !== idx));
-  }
+  const shuffledWords = useMemo(() => shuffle(question.words), [question.id]);
 
   return (
     <div>
-      {pool.length > 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-          {pool.map((idx) => (
-            <button key={idx} type="button" className="btn btn-outline" onClick={() => pick(idx)}>
-              {question.words[idx]}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-        {chosen.length === 0 && <p className="muted">위에서 단어를 순서대로 누르세요.</p>}
-        {chosen.map((idx, pos) => {
-          const isCorrect = !!result && idx === pos;
-          const isWrong = !!result && idx !== pos;
-          return (
-            <button
-              key={idx}
-              type="button"
-              className="btn btn-outline"
-              onClick={() => unpick(idx)}
-              disabled={disabled}
-              style={{
-                borderColor: isCorrect ? "var(--good)" : isWrong ? "var(--bad)" : "var(--line)",
-                color: isCorrect ? "var(--good)" : isWrong ? "var(--bad)" : "inherit",
-              }}
-            >
-              {pos + 1}. {question.words[idx]}
-            </button>
-          );
-        })}
-      </div>
-
+      <WordBox words={shuffledWords} />
+      <textarea
+        value={value || ""}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
+        rows={2}
+        placeholder="위 단어를 순서에 맞게 배열해서 문장을 쓰세요"
+        style={{
+          borderColor: result
+            ? result.correctCount === result.total
+              ? "var(--good)"
+              : "var(--bad)"
+            : "var(--line)",
+        }}
+      />
       {result && (
         <p className="muted" style={{ marginTop: 8 }}>
           {result.correctCount} / {result.total}개 위치가 맞았어요.

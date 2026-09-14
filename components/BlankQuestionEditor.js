@@ -28,10 +28,35 @@ export default function BlankQuestionEditor({ sentence, tokens, onChangeSentence
     );
   }
 
-  function toggleTransform(key) {
+  async function toggleTransform(key) {
+    const target = tokens.find((t) => t.key === key);
+    const turningOn = !target.transform;
+
     onChangeTokens(
-      tokens.map((t) => (t.key === key ? { ...t, transform: !t.transform, boxWord: t.core } : t))
+      tokens.map((t) =>
+        t.key === key ? { ...t, transform: turningOn, boxWord: t.core, suggesting: turningOn } : t
+      )
     );
+
+    if (!turningOn) return;
+
+    try {
+      const res = await fetch("/api/suggest-base-form", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ word: target.core, sentence }),
+      });
+      const data = await res.json();
+      onChangeTokens((prevTokens) =>
+        prevTokens.map((t) =>
+          t.key === key ? { ...t, boxWord: data.baseForm || t.core, suggesting: false } : t
+        )
+      );
+    } catch (err) {
+      onChangeTokens((prevTokens) =>
+        prevTokens.map((t) => (t.key === key ? { ...t, suggesting: false } : t))
+      );
+    }
   }
 
   function updateBoxWord(key, value) {
@@ -79,14 +104,15 @@ export default function BlankQuestionEditor({ sentence, tokens, onChangeSentence
                         onChange={() => toggleTransform(t.key)}
                         style={{ width: "auto" }}
                       />
-                      변형
+                      변형 (AI가 원형 제안)
                     </label>
                     {t.transform && (
                       <input
                         type="text"
-                        value={t.boxWord}
+                        value={t.suggesting ? "" : t.boxWord}
                         onChange={(e) => updateBoxWord(t.key, e.target.value)}
-                        placeholder="박스에 보여줄 단어"
+                        placeholder={t.suggesting ? "AI가 원형을 제안 받는 중..." : "박스에 보여줄 단어"}
+                        disabled={t.suggesting}
                         style={{ marginTop: 4, fontSize: 13, padding: "4px 6px" }}
                       />
                     )}

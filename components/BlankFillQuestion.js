@@ -1,14 +1,14 @@
 "use client";
 
+import WordBox from "@/components/WordBox";
+
 export default function BlankFillQuestion({ question, value, onChange, disabled, result }) {
   const blanks = question.parts.filter((p) => p.type === "blank");
   const boxWords = blanks.map((p) => p.boxWord);
 
   return (
     <div>
-      <p className="muted" style={{ marginBottom: 8 }}>
-        참고 단어: {boxWords.join(", ")}
-      </p>
+      <WordBox words={boxWords} />
       <p style={{ lineHeight: 2.4 }}>
         {question.parts.map((part, i) =>
           part.type === "text" ? (

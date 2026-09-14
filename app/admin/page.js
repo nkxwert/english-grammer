@@ -71,10 +71,10 @@ export default function AdminDashboard() {
   async function loadAiSettings() {
     try {
       const snap = await getDoc(doc(db, "settings", "ai"));
-      setAiSettings(snap.exists() ? snap.data() : { enableThinking: false });
+      setAiSettings(snap.exists() ? snap.data() : { enableThinking: false, provider: null });
     } catch (err) {
       console.error(err);
-      setAiSettings({ enableThinking: false });
+      setAiSettings({ enableThinking: false, provider: null });
     }
   }
 
@@ -87,6 +87,21 @@ export default function AdminDashboard() {
     } catch (err) {
       console.error(err);
       setAiSettings((prev) => ({ ...prev, enableThinking: !next.enableThinking }));
+    } finally {
+      setSavingAiSettings(false);
+    }
+  }
+
+  async function updateProvider(value) {
+    const prevProvider = aiSettings.provider;
+    const next = { ...aiSettings, provider: value || null };
+    setAiSettings(next);
+    setSavingAiSettings(true);
+    try {
+      await setDoc(doc(db, "settings", "ai"), next, { merge: true });
+    } catch (err) {
+      console.error(err);
+      setAiSettings((prev) => ({ ...prev, provider: prevProvider }));
     } finally {
       setSavingAiSettings(false);
     }
@@ -168,6 +183,23 @@ export default function AdminDashboard() {
         <div className="section">
           <h1>AI 설정</h1>
           <div className="card">
+            <label htmlFor="providerSelect">AI 제공자</label>
+            <select
+              id="providerSelect"
+              value={aiSettings.provider || ""}
+              onChange={(e) => updateProvider(e.target.value)}
+              disabled={savingAiSettings}
+            >
+              <option value="">Vercel 환경변수 기본값 사용 (AI_PROVIDER)</option>
+              <option value="anthropic">Claude (Anthropic)</option>
+              <option value="gemini">Gemini</option>
+            </select>
+            <p className="muted" style={{ marginTop: 8, marginBottom: 16 }}>
+              여기서 고르면 Vercel의 AI_PROVIDER 환경변수보다 우선 적용되고,
+              재배포 없이 바로 반영됩니다. "환경변수 기본값 사용"을 선택하면
+              다시 AI_PROVIDER 값을 따릅니다.
+            </p>
+
             <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
               <input
                 type="checkbox"
@@ -181,7 +213,7 @@ export default function AdminDashboard() {
             <p className="muted" style={{ marginTop: 8 }}>
               꺼두면(기본값) Gemini가 채점/문장 생성 전 내부 사고에 토큰을 쓰지 않고
               바로 답을 냅니다. 켜면 채점 품질이 조금 더 좋아질 수 있지만 토큰(비용)도
-              더 들고, 토큰이 부족하면 응답이 잘릴 수 있습니다. Anthropic을 쓰는
+              더 들고, 토큰이 부족하면 응답이 잘릴 수 있습니다. Claude를 쓰는
               경우엔 이 설정과 무관합니다. 저장은 즉시 반영되며 재배포가 필요 없습니다.
             </p>
           </div>

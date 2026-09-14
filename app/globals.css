@@ -290,3 +290,31 @@ th {
   margin-top: 8px;
 }
 
+.word-box {
+  position: relative;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  padding: 18px 16px 14px;
+  margin: 14px 0 18px;
+}
+
+.word-box-label {
+  position: absolute;
+  top: -11px;
+  left: 14px;
+  background: var(--paper-raised);
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.word-box-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  justify-content: center;
+  font-weight: 500;
+  font-size: 16px;
+}
+

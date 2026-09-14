@@ -127,8 +127,15 @@ export default function LessonForm({
   function updateBlankSentence(id, sentence) {
     setBlankQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, sentence } : q)));
   }
-  function updateBlankTokens(id, tokens) {
-    setBlankQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, tokens } : q)));
+  function updateBlankTokens(id, tokensOrUpdater) {
+    setBlankQuestions((prev) =>
+      prev.map((q) => {
+        if (q.id !== id) return q;
+        const newTokens =
+          typeof tokensOrUpdater === "function" ? tokensOrUpdater(q.tokens) : tokensOrUpdater;
+        return { ...q, tokens: newTokens };
+      })
+    );
   }
 
   // ---- 순서 맞추기 문제 ----
