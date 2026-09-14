@@ -167,7 +167,7 @@ export default function LessonPractice() {
     const studentWords = typed.split(/\s+/).filter(Boolean);
     let correctCount = 0;
     q.words.forEach((w, i) => {
-      if ((studentWords[i] || "").toLowerCase() === w.toLowerCase()) correctCount += 1;
+      if ((studentWords[i] || "").toLowerCase() === w.answer.toLowerCase()) correctCount += 1;
     });
 
     const result = { correctCount, total: q.words.length };
@@ -404,6 +404,7 @@ export default function LessonPractice() {
                 onChange={(v) => setAnswers((prev) => ({ ...prev, [q.id]: v }))}
                 disabled={grading || !!results[q.id]}
                 result={results[q.id]}
+                showHint={!!lesson.showTransformHint}
               />
             </div>
           ))}
@@ -427,6 +428,7 @@ export default function LessonPractice() {
                 }
                 disabled={grading || !!results[q.id]}
                 result={results[q.id]}
+                showHint={!!lesson.showTransformHint}
               />
             </div>
           ))}

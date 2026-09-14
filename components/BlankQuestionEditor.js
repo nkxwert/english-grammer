@@ -75,6 +75,12 @@ export default function BlankQuestionEditor({ sentence, tokens, onChangeSentence
           rows={2}
           placeholder="예: I love some flowers."
         />
+        {/_{2,}/.test(sentence) && (
+          <p className="error-text">
+            밑줄(___)은 직접 입력하지 마세요. 문장은 빈칸 없이 그대로 쓰고, 아래
+            단어 목록에서 빈칸으로 만들 단어를 눌러 지정해주세요.
+          </p>
+        )}
       </div>
 
       {tokens.length > 0 && (

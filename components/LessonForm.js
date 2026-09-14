@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 import BlankQuestionEditor, { tokenizeForBlanks } from "@/components/BlankQuestionEditor";
-import OrderQuestionEditor from "@/components/OrderQuestionEditor";
+import OrderQuestionEditor, { tokenizeForOrder } from "@/components/OrderQuestionEditor";
 
 const makeEmptyPoint = () => ({
   id: crypto.randomUUID(),
@@ -23,6 +23,7 @@ const makeEmptyBlankQuestion = () => ({
 const makeEmptyOrderQuestion = () => ({
   id: crypto.randomUUID(),
   sentence: "",
+  tokens: [],
 });
 
 // 저장된 blank 문제(parts)를 다시 편집 가능한 {sentence, tokens} 형태로 되돌립니다.
@@ -86,6 +87,7 @@ export default function LessonForm({
   initialPoints = null,
   initialBlankQuestions = null,
   initialOrderQuestions = null,
+  initialShowTransformHint = false,
   onSave,
   saving = false,
   saveError = "",
@@ -98,6 +100,7 @@ export default function LessonForm({
   );
   const [blankQuestions, setBlankQuestions] = useState(initialBlankQuestions || []);
   const [orderQuestions, setOrderQuestions] = useState(initialOrderQuestions || []);
+  const [showTransformHint, setShowTransformHint] = useState(initialShowTransformHint);
   const [formError, setFormError] = useState("");
 
   const [translationCount, setTranslationCount] = useState(5);
@@ -147,6 +150,16 @@ export default function LessonForm({
   }
   function updateOrderSentence(id, sentence) {
     setOrderQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, sentence } : q)));
+  }
+  function updateOrderTokens(id, tokensOrUpdater) {
+    setOrderQuestions((prev) =>
+      prev.map((q) => {
+        if (q.id !== id) return q;
+        const newTokens =
+          typeof tokensOrUpdater === "function" ? tokensOrUpdater(q.tokens) : tokensOrUpdater;
+        return { ...q, tokens: newTokens };
+      })
+    );
   }
 
   const hasAnyExistingContent =
@@ -219,7 +232,11 @@ export default function LessonForm({
 
       if (oCount > 0 && data.order && data.order.length > 0) {
         setOrderQuestions(
-          data.order.map((it) => ({ id: crypto.randomUUID(), sentence: it.sentence }))
+          data.order.map((it) => ({
+            id: crypto.randomUUID(),
+            sentence: it.sentence,
+            tokens: tokenizeForOrder(it.sentence),
+          }))
         );
       }
 
@@ -277,8 +294,14 @@ export default function LessonForm({
       .map((q, i) => ({ id: `bq${i}`, parts: buildBlankParts(q.tokens) }));
 
     const cleanOrderQuestions = orderQuestions
-      .filter((q) => q.sentence.trim().split(/\s+/).filter(Boolean).length >= 2)
-      .map((q, i) => ({ id: `oq${i}`, words: q.sentence.trim().split(/\s+/).filter(Boolean) }));
+      .filter((q) => q.tokens && q.tokens.length >= 2)
+      .map((q, i) => ({
+        id: `oq${i}`,
+        words: q.tokens.map((t) => ({
+          answer: t.word,
+          boxWord: (t.boxWord || t.word).trim() || t.word,
+        })),
+      }));
 
     onSave({
       title: title.trim(),
@@ -286,6 +309,7 @@ export default function LessonForm({
       grammarPoints: cleanPoints.map((p, i) => ({ id: `gp${i}`, ...p })),
       blankQuestions: cleanBlankQuestions,
       orderQuestions: cleanOrderQuestions,
+      showTransformHint,
     });
   }
 
@@ -310,6 +334,24 @@ export default function LessonForm({
           rows={6}
           placeholder="교과서 본문을 붙여넣으세요."
         />
+      </div>
+
+      <div className="card" style={{ background: "var(--paper)", marginBottom: 20 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", marginBottom: 0 }}>
+          <input
+            type="checkbox"
+            checked={showTransformHint}
+            onChange={(e) => setShowTransformHint(e.target.checked)}
+            style={{ width: "auto" }}
+          />
+          변형 포함 안내 문구 표시
+        </label>
+        <p className="muted" style={{ marginTop: 8 }}>
+          켜면, 순서 맞추기나 단어 넣기 문제 중 "변형"이 걸린 단어가 하나라도 있는
+          문제마다 "단, 변형이 포함되어 있음"이라는 문구가 학생 화면에 함께
+          나타납니다. 문제 하나하나 따로 설정하는 게 아니라 이 스위치 하나로 수업
+          전체에 적용돼요.
+        </p>
       </div>
 
       <div className="card" style={{ background: "var(--paper)", marginBottom: 20 }}>
@@ -443,7 +485,9 @@ export default function LessonForm({
         <OrderQuestionEditor
           key={q.id}
           sentence={q.sentence}
+          tokens={q.tokens}
           onChangeSentence={(v) => updateOrderSentence(q.id, v)}
+          onChangeTokens={(t) => updateOrderTokens(q.id, t)}
           onRemove={() => removeOrderQuestion(q.id)}
         />
       ))}

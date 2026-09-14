@@ -91,7 +91,7 @@ export default function LessonSubmissions() {
     }
 
     const oq = lesson.orderQuestions?.find((q) => q.id === gpId);
-    if (oq) return { label: oq.words.join(" "), category: "순서 맞추기" };
+    if (oq) return { label: oq.words.map((w) => w.answer ?? w).join(" "), category: "순서 맞추기" };
 
     return { label: gpId, category: "-" };
   }

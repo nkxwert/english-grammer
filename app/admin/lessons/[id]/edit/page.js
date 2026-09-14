@@ -8,6 +8,7 @@ import Link from "next/link";
 import { auth, db } from "@/lib/firebase";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 import LessonForm, { partsToEditable } from "@/components/LessonForm";
+import { orderWordsToEditable } from "@/components/OrderQuestionEditor";
 
 export default function EditLesson() {
   const { id } = useParams();
@@ -89,10 +90,14 @@ export default function EditLesson() {
     return { id: q.id || crypto.randomUUID(), sentence, tokens };
   });
 
-  const initialOrderQuestions = (lesson.orderQuestions || []).map((q) => ({
-    id: q.id || crypto.randomUUID(),
-    sentence: (q.words || []).join(" "),
-  }));
+  const initialOrderQuestions = (lesson.orderQuestions || []).map((q) => {
+    // 구버전 데이터는 words가 문자열 배열이었어서, 객체 배열로 보정합니다.
+    const words = (q.words || []).map((w) =>
+      typeof w === "string" ? { answer: w, boxWord: w } : w
+    );
+    const { sentence, tokens } = orderWordsToEditable(words);
+    return { id: q.id || crypto.randomUUID(), sentence, tokens };
+  });
 
   return (
     <div className="page">
@@ -110,6 +115,7 @@ export default function EditLesson() {
         initialPoints={initialPoints}
         initialBlankQuestions={initialBlankQuestions}
         initialOrderQuestions={initialOrderQuestions}
+        initialShowTransformHint={!!lesson.showTransformHint}
         onSave={handleSave}
         saving={saving}
         saveError={saveError}

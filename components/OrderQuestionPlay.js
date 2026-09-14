@@ -14,12 +14,22 @@ function shuffle(arr) {
 
 // 수능 영어 "주어진 단어를 배열하시오" 문제와 같은 방식: 섞인 단어를 보기
 // 박스로 보여주고, 학생이 올바른 문장을 직접 입력합니다.
-export default function OrderQuestionPlay({ question, value, onChange, disabled, result }) {
-  const shuffledWords = useMemo(() => shuffle(question.words), [question.id]);
+// question.words: [{ answer, boxWord }]
+export default function OrderQuestionPlay({ question, value, onChange, disabled, result, showHint }) {
+  const shuffledBoxWords = useMemo(
+    () => shuffle(question.words.map((w) => w.boxWord)),
+    [question.id]
+  );
+  const hasTransform = question.words.some((w) => w.boxWord !== w.answer);
 
   return (
     <div>
-      <WordBox words={shuffledWords} />
+      {showHint && hasTransform && (
+        <p className="muted" style={{ marginBottom: 4 }}>
+          단, 변형이 포함되어 있음
+        </p>
+      )}
+      <WordBox words={shuffledBoxWords} />
       <textarea
         value={value || ""}
         onChange={(e) => onChange(e.target.value)}
@@ -37,7 +47,9 @@ export default function OrderQuestionPlay({ question, value, onChange, disabled,
       {result && (
         <p className="muted" style={{ marginTop: 8 }}>
           {result.correctCount} / {result.total}개 위치가 맞았어요.
-          {result.correctCount < result.total && <> 정답: {question.words.join(" ")}</>}
+          {result.correctCount < result.total && (
+            <> 정답: {question.words.map((w) => w.answer).join(" ")}</>
+          )}
         </p>
       )}
     </div>

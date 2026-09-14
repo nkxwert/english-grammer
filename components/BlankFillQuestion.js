@@ -2,12 +2,18 @@
 
 import WordBox from "@/components/WordBox";
 
-export default function BlankFillQuestion({ question, value, onChange, disabled, result }) {
+export default function BlankFillQuestion({ question, value, onChange, disabled, result, showHint }) {
   const blanks = question.parts.filter((p) => p.type === "blank");
   const boxWords = blanks.map((p) => p.boxWord);
+  const hasTransform = blanks.some((p) => p.boxWord !== p.answer);
 
   return (
     <div>
+      {showHint && hasTransform && (
+        <p className="muted" style={{ marginBottom: 4 }}>
+          단, 변형이 포함되어 있음
+        </p>
+      )}
       <WordBox words={boxWords} />
       <p style={{ lineHeight: 2.4 }}>
         {question.parts.map((part, i) =>
