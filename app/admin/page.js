@@ -123,6 +123,25 @@ export default function AdminDashboard() {
     }
   }
 
+  async function updateGradingMode(value) {
+    const prevMode = aiSettings.gradingMode;
+    const next = { ...aiSettings, gradingMode: value };
+    setAiSettings(next);
+    setSavingAiSettings(true);
+    setAiSettingsError("");
+    try {
+      await setDoc(doc(db, "settings", "ai"), next, { merge: true });
+    } catch (err) {
+      console.error(err);
+      setAiSettings((prev) => ({ ...prev, gradingMode: prevMode }));
+      setAiSettingsError(
+        "저장하지 못했습니다 (되돌려짐): " + err.message + " — Firestore 규칙에 settings 컬렉션이 등록되어 있는지 확인해주세요."
+      );
+    } finally {
+      setSavingAiSettings(false);
+    }
+  }
+
   async function handleCreateLesson(data) {
     setSaveError("");
     setSaving(true);
@@ -220,6 +239,23 @@ export default function AdminDashboard() {
               여기서 고르면 Vercel의 AI_PROVIDER 환경변수보다 우선 적용되고,
               재배포 없이 바로 반영됩니다. "환경변수 기본값 사용"을 선택하면
               다시 AI_PROVIDER 값을 따릅니다.
+            </p>
+
+            <label htmlFor="gradingModeSelect">영작 채점 방식</label>
+            <select
+              id="gradingModeSelect"
+              value={aiSettings.gradingMode || "strict"}
+              onChange={(e) => updateGradingMode(e.target.value)}
+              disabled={savingAiSettings}
+            >
+              <option value="strict">엄격하게 (기존 방식 - 문장 전체 문법 확인)</option>
+              <option value="lenient">관대하게 (뜻과 목표 문법만 맞으면 정답 처리)</option>
+            </select>
+            <p className="muted" style={{ marginTop: 8, marginBottom: 16 }}>
+              "관대하게"를 고르면, 목표 문법을 올바르게 쓰고 뜻이 통하면 그 외
+              사소한 실수(전치사, 관사, 철자 등)가 있어도 정답으로 인정합니다.
+              "엄격하게"는 지금까지처럼 문장 전체의 문법도 함께 확인해서 채점합니다.
+              이 설정도 재배포 없이 바로 적용됩니다.
             </p>
 
             <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>

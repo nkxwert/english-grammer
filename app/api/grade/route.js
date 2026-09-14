@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { callAI } from "@/lib/aiClient";
+import { callAI, getAiSettings } from "@/lib/aiClient";
 import { GRAMMAR_CATEGORIES } from "@/lib/grammarCategories";
 
 export async function POST(request) {
@@ -11,8 +11,25 @@ export async function POST(request) {
       return NextResponse.json({ error: "필수 항목이 누락되었습니다." }, { status: 400 });
     }
 
+    const settings = await getAiSettings();
+    const gradingMode = settings.gradingMode === "lenient" ? "lenient" : "strict";
+
+    const gradingCriteria =
+      gradingMode === "lenient"
+        ? `평가 기준 (관대한 채점 모드):
+- 이번 문장에서 지정된 목표 문법 카테고리를 정확히 사용했는가 (가장 중요, 점수의 핵심 기준)
+- 한국어 문장의 의미가 통하게 전달되는가
+- 위 두 가지만 만족하면 정답(isCorrect: true, 높은 점수)으로 인정하세요. 목표 문법과
+  무관한 사소한 실수(전치사, 관사, 철자, 그 외 어순 등)가 있어도 감점하지 말고,
+  explanation에 참고 사항으로만 짧게 언급하세요.`
+        : `평가 기준:
+- 이번 문장에서 지정된 목표 문법 카테고리를 정확히 사용했는가 (가장 중요)
+- 문법적으로 올바른 문장인가 (시제, 어순, 주어-동사 일치 등 목표 문법 외 요소도 확인)
+- 한국어 문장의 의미를 정확히 전달하는가 (단, 위 우선순위 규칙 적용)`;
+
     // 시스템 프롬프트는 요청마다 내용이 동일해야 캐싱이 걸리므로,
     // 특정 문장의 목표 문법(target)은 여기 넣지 않고 아래 userPrompt에서 전달합니다.
+    // (gradingMode가 바뀌면 시스템 프롬프트 내용도 바뀌어 새로 캐싱됩니다.)
     const systemPrompt = `당신은 한국 고등학교 영어 교과과정 문법 기준으로 학생의 영작을 채점하는 선생님입니다.
 학생은 한국어 문장을 보고 수업에서 배운 문법 포인트를 사용해 영어로 작문해야 합니다.
 
@@ -30,10 +47,7 @@ ${GRAMMAR_CATEGORIES.filter((c) => c !== "기타 (직접 입력)").join(", ")}
 - 모범 답안과 표현이 달라도(다른 어휘, 다른 어순 등) 목표 문법 카테고리를 올바르게
   사용했고 의미가 통하면 정답으로 인정하세요.
 
-평가 기준:
-- 이번 문장에서 지정된 목표 문법 카테고리를 정확히 사용했는가 (가장 중요)
-- 문법적으로 올바른 문장인가 (시제, 어순, 주어-동사 일치 등 목표 문법 외 요소도 확인)
-- 한국어 문장의 의미를 정확히 전달하는가 (단, 위 우선순위 규칙 적용)
+${gradingCriteria}
 - explanation에서는 반드시 목표 문법 카테고리 명칭을 언급하며 학생이 그 문법을 맞게/틀리게
   썼는지부터 짚고, 그 외 다른 문법 오류가 있으면 이어서 설명할 것
 
