@@ -195,7 +195,7 @@ export default function LessonForm({
       const data = await res.json();
 
       if (!res.ok || data.error) {
-        setGenError(data.error || "생성 중 오류가 발생했습니다.");
+        setGenError(data.detail ? `${data.error} (${data.detail})` : data.error || "생성 중 오류가 발생했습니다.");
         return;
       }
 

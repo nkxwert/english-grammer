@@ -35,6 +35,7 @@ export default function AdminDashboard() {
 
   const [aiSettings, setAiSettings] = useState(null); // null = 로딩 중
   const [savingAiSettings, setSavingAiSettings] = useState(false);
+  const [aiSettingsError, setAiSettingsError] = useState("");
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
@@ -82,11 +83,15 @@ export default function AdminDashboard() {
     const next = { ...aiSettings, enableThinking: !aiSettings.enableThinking };
     setAiSettings(next);
     setSavingAiSettings(true);
+    setAiSettingsError("");
     try {
       await setDoc(doc(db, "settings", "ai"), next, { merge: true });
     } catch (err) {
       console.error(err);
       setAiSettings((prev) => ({ ...prev, enableThinking: !next.enableThinking }));
+      setAiSettingsError(
+        "저장하지 못했습니다 (되돌려짐): " + err.message + " — Firestore 규칙에 settings 컬렉션이 등록되어 있는지 확인해주세요."
+      );
     } finally {
       setSavingAiSettings(false);
     }
@@ -97,11 +102,15 @@ export default function AdminDashboard() {
     const next = { ...aiSettings, provider: value || null };
     setAiSettings(next);
     setSavingAiSettings(true);
+    setAiSettingsError("");
     try {
       await setDoc(doc(db, "settings", "ai"), next, { merge: true });
     } catch (err) {
       console.error(err);
       setAiSettings((prev) => ({ ...prev, provider: prevProvider }));
+      setAiSettingsError(
+        "저장하지 못했습니다 (되돌려짐): " + err.message + " — Firestore 규칙에 settings 컬렉션이 등록되어 있는지 확인해주세요."
+      );
     } finally {
       setSavingAiSettings(false);
     }
@@ -183,6 +192,7 @@ export default function AdminDashboard() {
         <div className="section">
           <h1>AI 설정</h1>
           <div className="card">
+            {aiSettingsError && <p className="error-text" style={{ marginBottom: 12 }}>{aiSettingsError}</p>}
             <label htmlFor="providerSelect">AI 제공자</label>
             <select
               id="providerSelect"
