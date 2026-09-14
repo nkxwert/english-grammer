@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import {
@@ -37,10 +37,17 @@ export default function AdminDashboard() {
   const [savingAiSettings, setSavingAiSettings] = useState(false);
   const [aiSettingsError, setAiSettingsError] = useState("");
 
+  // 로그아웃 버튼으로 스스로 로그아웃한 경우엔 홈으로, 세션 만료 등 다른 이유로
+  // 로그인이 풀린 경우엔 그대로 로그인 화면으로 보내기 위한 구분용 플래그.
+  const loggingOutRef = useRef(false);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
-      if (!u) router.push("/admin/login");
+      if (!u) {
+        router.push(loggingOutRef.current ? "/" : "/admin/login");
+        loggingOutRef.current = false;
+      }
     });
     return unsub;
   }, [router]);
@@ -162,6 +169,11 @@ export default function AdminDashboard() {
     }
   }
 
+  async function handleLogout() {
+    loggingOutRef.current = true;
+    await signOut(auth);
+  }
+
   if (user === undefined) {
     return (
       <div className="page">
@@ -177,7 +189,7 @@ export default function AdminDashboard() {
       <div className="topbar">
         <div className="brand">영작 연습장 · 관리자</div>
         <div className="actions">
-          <button onClick={() => signOut(auth)}>로그아웃</button>
+          <button onClick={handleLogout}>로그아웃</button>
         </div>
       </div>
 

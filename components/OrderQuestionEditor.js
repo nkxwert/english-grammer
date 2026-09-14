@@ -6,7 +6,7 @@ export function tokenizeForOrder(sentence) {
   return sentence
     .split(/\s+/)
     .filter(Boolean)
-    .map((raw, i) => ({ key: i, word: raw, transform: false, boxWord: raw }));
+    .map((raw, i) => ({ key: i, word: raw, transform: false, boxWord: raw, expanded: false }));
 }
 
 // 저장된 순서 맞추기 문제(words: [{answer, boxWord}])를 다시 편집 가능한
@@ -18,6 +18,7 @@ export function orderWordsToEditable(words) {
     word: w.answer,
     transform: w.boxWord !== w.answer,
     boxWord: w.boxWord,
+    expanded: false,
   }));
   return { sentence, tokens };
 }
@@ -28,17 +29,13 @@ export default function OrderQuestionEditor({ sentence, tokens, onChangeSentence
     onChangeTokens(tokenizeForOrder(value));
   }
 
-  async function toggleTransform(key) {
+  function toggleExpanded(key) {
+    onChangeTokens(tokens.map((t) => (t.key === key ? { ...t, expanded: !t.expanded } : t)));
+  }
+
+  async function requestTransform(key) {
     const target = tokens.find((t) => t.key === key);
-    const turningOn = !target.transform;
-
-    onChangeTokens(
-      tokens.map((t) =>
-        t.key === key ? { ...t, transform: turningOn, boxWord: t.word, suggesting: turningOn } : t
-      )
-    );
-
-    if (!turningOn) return;
+    onChangeTokens(tokens.map((t) => (t.key === key ? { ...t, suggesting: true } : t)));
 
     try {
       const res = await fetch("/api/suggest-base-form", {
@@ -48,11 +45,21 @@ export default function OrderQuestionEditor({ sentence, tokens, onChangeSentence
       });
       const data = await res.json();
       onChangeTokens((prev) =>
-        prev.map((t) => (t.key === key ? { ...t, boxWord: data.baseForm || t.word, suggesting: false } : t))
+        prev.map((t) =>
+          t.key === key
+            ? { ...t, transform: true, boxWord: data.baseForm || t.word, suggesting: false }
+            : t
+        )
       );
     } catch (err) {
       onChangeTokens((prev) => prev.map((t) => (t.key === key ? { ...t, suggesting: false } : t)));
     }
+  }
+
+  function cancelTransform(key) {
+    onChangeTokens(
+      tokens.map((t) => (t.key === key ? { ...t, transform: false, boxWord: t.word } : t))
+    );
   }
 
   function updateBoxWord(key, value) {
@@ -73,37 +80,55 @@ export default function OrderQuestionEditor({ sentence, tokens, onChangeSentence
 
       {tokens.length > 0 && (
         <div className="field">
-          <label>단어별 설정 (형태를 바꿔서 제시하고 싶은 단어만 "변형" 체크)</label>
+          <label>단어를 눌러서 변형이 필요한 단어를 지정하세요</label>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
             {tokens.map((t) => (
               <div key={t.key}>
-                <div
+                <button
+                  type="button"
                   className="btn btn-outline"
-                  style={{ cursor: "default", borderColor: t.transform ? "var(--accent)" : "var(--line)" }}
+                  onClick={() => toggleExpanded(t.key)}
+                  style={{
+                    borderColor: t.transform ? "var(--accent)" : "var(--line)",
+                    color: t.transform ? "var(--accent)" : "inherit",
+                  }}
                 >
-                  {t.word}
-                </div>
-                <div style={{ marginTop: 6, fontSize: 13 }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: 0 }}>
-                    <input
-                      type="checkbox"
-                      checked={t.transform}
-                      onChange={() => toggleTransform(t.key)}
-                      style={{ width: "auto" }}
-                    />
-                    변형 (AI가 원형 제안)
-                  </label>
-                  {t.transform && (
-                    <input
-                      type="text"
-                      value={t.suggesting ? "" : t.boxWord}
-                      onChange={(e) => updateBoxWord(t.key, e.target.value)}
-                      placeholder={t.suggesting ? "AI가 원형을 제안 받는 중..." : "박스에 보여줄 단어"}
-                      disabled={t.suggesting}
-                      style={{ marginTop: 4, fontSize: 13, padding: "4px 6px" }}
-                    />
-                  )}
-                </div>
+                  {t.transform ? `${t.word} → ${t.boxWord}` : t.word}
+                </button>
+
+                {t.expanded && (
+                  <div style={{ marginTop: 6, fontSize: 13 }}>
+                    {!t.transform ? (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => requestTransform(t.key)}
+                        disabled={t.suggesting}
+                        style={{ fontSize: 12, padding: "4px 8px" }}
+                      >
+                        {t.suggesting ? "AI 제안 받는 중..." : "AI로 변형하기"}
+                      </button>
+                    ) : (
+                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        <input
+                          type="text"
+                          value={t.boxWord}
+                          onChange={(e) => updateBoxWord(t.key, e.target.value)}
+                          placeholder="박스에 보여줄 단어"
+                          style={{ fontSize: 13, padding: "4px 6px", width: 110 }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          onClick={() => cancelTransform(t.key)}
+                          style={{ fontSize: 12, padding: "4px 8px" }}
+                        >
+                          변형 취소
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>

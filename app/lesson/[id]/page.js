@@ -220,6 +220,7 @@ export default function LessonPractice() {
     cancelAnimationFrame(timerRef.current);
     setElapsedMs(Math.round(performance.now() - startTime));
     setGrading(false);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function handleRetry() {
