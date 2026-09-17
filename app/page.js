@@ -6,6 +6,45 @@ import { collection, getDocs, orderBy, query } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import LoadingOverlay from "@/components/LoadingOverlay";
 
+function questionCount(l) {
+  if (l.category === "essay") {
+    return (
+      (l.summaryQuestions?.length ?? 0) +
+      (l.findWordQuestions?.length ?? 0) +
+      (l.conditionQuestions?.length ?? 0)
+    );
+  }
+  return (
+    (l.grammarPoints?.length ?? 0) +
+    (l.blankQuestions?.length ?? 0) +
+    (l.orderQuestions?.length ?? 0)
+  );
+}
+
+function LessonList({ lessons }) {
+  if (lessons.length === 0) {
+    return <p className="muted">아직 등록된 수업이 없습니다.</p>;
+  }
+  return (
+    <div className="card">
+      {lessons.map((l) => (
+        <Link
+          key={l.id}
+          href={`/lesson/${l.id}`}
+          className="lesson-list-item"
+          style={{ textDecoration: "none", color: "inherit" }}
+        >
+          <div>
+            <div style={{ fontWeight: 500 }}>{l.title}</div>
+            <div className="muted">문제 {questionCount(l)}개</div>
+          </div>
+          <span className="btn btn-outline">시작하기</span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
 export default function Home() {
   const [lessons, setLessons] = useState(undefined); // undefined = 로딩 중
 
@@ -29,6 +68,9 @@ export default function Home() {
     return <LoadingOverlay label="수업 목록을 불러오는 중..." />;
   }
 
+  const generalLessons = lessons.filter((l) => (l.category || "general") === "general");
+  const essayLessons = lessons.filter((l) => l.category === "essay");
+
   return (
     <div className="page">
       <div className="topbar">
@@ -41,32 +83,18 @@ export default function Home() {
       <div className="section">
         <h1>고1 영어 문법 영작 연습</h1>
         <p className="muted">
-          아래 수업 중 하나를 골라 들어가면, 한국어 문장을 보고 영어로 작문하고
-          AI에게 바로 채점받을 수 있습니다.
+          아래 수업 중 하나를 골라 들어가면 바로 시작할 수 있습니다.
         </p>
       </div>
 
       <div className="section">
-        {lessons.length === 0 ? (
-          <p className="muted">아직 등록된 수업이 없습니다. 선생님께 문의해주세요.</p>
-        ) : (
-          <div className="card">
-            {lessons.map((l) => (
-              <Link
-                key={l.id}
-                href={`/lesson/${l.id}`}
-                className="lesson-list-item"
-                style={{ textDecoration: "none", color: "inherit" }}
-              >
-                <div>
-                  <div style={{ fontWeight: 500 }}>{l.title}</div>
-                  <div className="muted">문제 {l.grammarPoints?.length ?? 0}개</div>
-                </div>
-                <span className="btn btn-outline">시작하기</span>
-              </Link>
-            ))}
-          </div>
-        )}
+        <h3>일반 (문법 연습)</h3>
+        <LessonList lessons={generalLessons} />
+      </div>
+
+      <div className="section">
+        <h3>학교 논술형 ver</h3>
+        <LessonList lessons={essayLessons} />
       </div>
     </div>
   );

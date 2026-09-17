@@ -304,7 +304,17 @@ export default function AdminDashboard() {
                   <div style={{ fontWeight: 500, color: l.hidden ? "var(--muted)" : "inherit" }}>
                     {l.title} {l.hidden && <span className="muted">(숨김)</span>}
                   </div>
-                  <div className="muted">문법 문장 {l.grammarPoints?.length ?? 0}개</div>
+                  <div className="muted">
+                    {l.category === "essay" ? "학교 논술형 ver" : "일반"} · 문제{" "}
+                    {(l.category === "essay"
+                      ? (l.summaryQuestions?.length ?? 0) +
+                        (l.findWordQuestions?.length ?? 0) +
+                        (l.conditionQuestions?.length ?? 0)
+                      : (l.grammarPoints?.length ?? 0) +
+                        (l.blankQuestions?.length ?? 0) +
+                        (l.orderQuestions?.length ?? 0))}
+                    개
+                  </div>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <Link href={`/admin/lessons/${l.id}`} className="btn btn-outline">

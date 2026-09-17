@@ -7,8 +7,9 @@ import { doc, getDoc, updateDoc } from "firebase/firestore";
 import Link from "next/link";
 import { auth, db } from "@/lib/firebase";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
-import LessonForm, { partsToEditable } from "@/components/LessonForm";
+import LessonForm, { partsToEditable, findWordPartsToEditable } from "@/components/LessonForm";
 import { orderWordsToEditable } from "@/components/OrderQuestionEditor";
+import { summaryPartsToEditable } from "@/components/SummaryQuestionEditor";
 
 export default function EditLesson() {
   const { id } = useParams();
@@ -99,6 +100,25 @@ export default function EditLesson() {
     return { id: q.id || crypto.randomUUID(), sentence, tokens };
   });
 
+  const initialSummaryQuestions = (lesson.summaryQuestions || []).map((q) => {
+    const { passage, summaryTemplate, blanksMeta } = summaryPartsToEditable(q.passage, q.parts || []);
+    return { id: q.id || crypto.randomUUID(), passage, summaryTemplate, blanksMeta };
+  });
+
+  const initialFindWordQuestions = (lesson.findWordQuestions || []).map((q) => {
+    const { passage, tokens } = findWordPartsToEditable(q.parts || []);
+    return { id: q.id || crypto.randomUUID(), passage, tokens };
+  });
+
+  const initialConditionQuestions = (lesson.conditionQuestions || []).map((q) => ({
+    id: q.id || crypto.randomUUID(),
+    before: q.before || "",
+    korean: q.korean || "",
+    answer: q.answer || "",
+    conditions: q.conditions || [],
+    after: q.after || "",
+  }));
+
   return (
     <div className="page">
       <div className="topbar">
@@ -110,12 +130,16 @@ export default function EditLesson() {
 
       <h1>수업 수정</h1>
       <LessonForm
+        initialCategory={lesson.category || "general"}
         initialTitle={lesson.title}
         initialBodyText={lesson.bodyText}
         initialPoints={initialPoints}
         initialBlankQuestions={initialBlankQuestions}
         initialOrderQuestions={initialOrderQuestions}
         initialShowTransformHint={!!lesson.showTransformHint}
+        initialSummaryQuestions={initialSummaryQuestions}
+        initialFindWordQuestions={initialFindWordQuestions}
+        initialConditionQuestions={initialConditionQuestions}
         onSave={handleSave}
         saving={saving}
         saveError={saveError}

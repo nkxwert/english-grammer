@@ -90,6 +90,24 @@ export default function LessonSubmissions() {
       return { label, category: "단어 넣기" };
     }
 
+    // 요약문/찾아쓰기는 grammarPointId가 "질문id:빈칸id" 형태로 저장됩니다.
+    if (gpId.includes(":")) {
+      const [qId, blankId] = gpId.split(":");
+      const sq = lesson.summaryQuestions?.find((q) => q.id === qId);
+      if (sq) {
+        const blank = sq.parts.find((p) => p.id === blankId);
+        return { label: `요약문 (${blank?.marker ?? "?"})`, category: "요약문 빈칸" };
+      }
+      const fq = lesson.findWordQuestions?.find((q) => q.id === qId);
+      if (fq) {
+        const label = fq.parts.map((p) => (p.type === "text" ? p.value : "____")).join(" ");
+        return { label, category: "본문에서 찾아 쓰기" };
+      }
+    }
+
+    const cq = lesson.conditionQuestions?.find((q) => q.id === gpId);
+    if (cq) return { label: cq.korean, category: "조건부 영작" };
+
     const oq = lesson.orderQuestions?.find((q) => q.id === gpId);
     if (oq) return { label: oq.words.map((w) => w.answer ?? w).join(" "), category: "순서 맞추기" };
 

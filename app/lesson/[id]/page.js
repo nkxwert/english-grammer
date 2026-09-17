@@ -8,6 +8,9 @@ import { db } from "@/lib/firebase";
 import LoadingOverlay from "@/components/LoadingOverlay";
 import BlankFillQuestion from "@/components/BlankFillQuestion";
 import OrderQuestionPlay from "@/components/OrderQuestionPlay";
+import SummaryQuestionPlay from "@/components/SummaryQuestionPlay";
+import FindWordQuestionPlay from "@/components/FindWordQuestionPlay";
+import ConditionEssayQuestionPlay from "@/components/ConditionEssayQuestionPlay";
 
 export default function LessonPractice() {
   const { id } = useParams();
@@ -44,12 +47,30 @@ export default function LessonPractice() {
     };
   }, []);
 
+  const isEssay = lesson?.category === "essay";
   const grammarPoints = lesson?.grammarPoints || [];
   const blankQuestions = lesson?.blankQuestions || [];
   const orderQuestions = lesson?.orderQuestions || [];
+  const summaryQuestions = lesson?.summaryQuestions || [];
+  const findWordQuestions = lesson?.findWordQuestions || [];
+  const conditionQuestions = lesson?.conditionQuestions || [];
 
   const allFilled = useMemo(() => {
     if (!lesson) return false;
+    if (isEssay) {
+      const sOk = summaryQuestions.every((q) =>
+        q.parts
+          .filter((p) => p.type === "blank")
+          .every((b) => ((answers[q.id] || {})[b.id] || "").trim())
+      );
+      const fOk = findWordQuestions.every((q) =>
+        q.parts
+          .filter((p) => p.type === "blank")
+          .every((b) => ((answers[q.id] || {})[b.id] || "").trim())
+      );
+      const cOk = conditionQuestions.every((q) => (answers[q.id] || "").trim());
+      return sOk && fOk && cOk;
+    }
     const gpOk = grammarPoints.every((p) => (answers[p.id] || "").trim());
     const bqOk = blankQuestions.every((q) => {
       const a = answers[q.id] || {};
@@ -57,17 +78,42 @@ export default function LessonPractice() {
     });
     const oqOk = orderQuestions.every((q) => (answers[q.id] || "").trim());
     return gpOk && bqOk && oqOk;
-  }, [lesson, answers, grammarPoints, blankQuestions, orderQuestions]);
+  }, [lesson, answers, isEssay, grammarPoints, blankQuestions, orderQuestions, summaryQuestions, findWordQuestions, conditionQuestions]);
 
   const allAttempted = useMemo(() => {
     if (!lesson) return false;
+    if (isEssay) {
+      const sOk = summaryQuestions.every((q) => {
+        const r = results[q.id];
+        if (!r) return false;
+        return q.parts.filter((p) => p.type === "blank").every((b) => !!r.perBlank[b.id]);
+      });
+      const fOk = findWordQuestions.every((q) => {
+        const r = results[q.id];
+        if (!r) return false;
+        return q.parts.filter((p) => p.type === "blank").every((b) => !!r.perBlank[b.id]);
+      });
+      const cOk = conditionQuestions.every((q) => !!results[q.id]);
+      return sOk && fOk && cOk;
+    }
     return (
       grammarPoints.every((p) => !!results[p.id]) &&
       blankQuestions.every((q) => !!results[q.id]) &&
       orderQuestions.every((q) => !!results[q.id])
     );
-  }, [lesson, results, grammarPoints, blankQuestions, orderQuestions]);
+  }, [lesson, results, isEssay, grammarPoints, blankQuestions, orderQuestions, summaryQuestions, findWordQuestions, conditionQuestions]);
 
+  function logSubmission(fields) {
+    addDoc(collection(db, "submissions"), {
+      lessonId: lesson.id,
+      studentName: studentName.trim(),
+      studentNumber: studentNumber.trim(),
+      submittedAt: serverTimestamp(),
+      ...fields,
+    }).catch((err) => console.error("제출 기록 저장 실패:", err));
+  }
+
+  // ---- 일반 카테고리 채점 ----
   async function gradeOnePoint(point) {
     const answer = (answers[point.id] || "").trim();
     try {
@@ -83,40 +129,18 @@ export default function LessonPractice() {
         }),
       });
       const data = await res.json();
-
       if (!res.ok || data.error) {
         const err = new Error(data.error || "채점 서버 오류");
         err.status = res.status;
         err.raw = data.raw || data.detail || JSON.stringify(data);
         throw err;
       }
-
       setResults((prev) => ({ ...prev, [point.id]: data }));
-
-      try {
-        await addDoc(collection(db, "submissions"), {
-          lessonId: lesson.id,
-          questionType: "translation",
-          grammarPointId: point.id,
-          studentName: studentName.trim(),
-          studentNumber: studentNumber.trim(),
-          studentAnswer: answer,
-          aiFeedback: data,
-          submittedAt: serverTimestamp(),
-        });
-      } catch (fireErr) {
-        console.error("제출 기록 저장 실패:", fireErr);
-      }
+      logSubmission({ questionType: "translation", grammarPointId: point.id, studentAnswer: answer, aiFeedback: data });
     } catch (err) {
       setResults((prev) => ({
         ...prev,
-        [point.id]: {
-          error: true,
-          message: err.message,
-          status: err.status,
-          raw: err.raw,
-          timestamp: new Date().toISOString(),
-        },
+        [point.id]: { error: true, message: err.message, status: err.status, raw: err.raw, timestamp: new Date().toISOString() },
       }));
     } finally {
       setCompletedCount((c) => c + 1);
@@ -133,33 +157,18 @@ export default function LessonPractice() {
       perBlank[b.id] = ok;
       if (ok) correctCount += 1;
     });
-
     const result = { perBlank, correctCount, total: blanks.length };
     setResults((prev) => ({ ...prev, [q.id]: result }));
-
     const filledSentence = q.parts
       .map((p) => (p.type === "text" ? p.value : (a[p.id] || "").trim() || "____"))
       .join(" ");
-
-    try {
-      await addDoc(collection(db, "submissions"), {
-        lessonId: lesson.id,
-        questionType: "blank",
-        grammarPointId: q.id,
-        studentName: studentName.trim(),
-        studentNumber: studentNumber.trim(),
-        studentAnswer: filledSentence,
-        aiFeedback: {
-          score: blanks.length ? Math.round((correctCount / blanks.length) * 10) : 0,
-          isCorrect: correctCount === blanks.length,
-        },
-        submittedAt: serverTimestamp(),
-      });
-    } catch (fireErr) {
-      console.error("제출 기록 저장 실패:", fireErr);
-    } finally {
-      setCompletedCount((c) => c + 1);
-    }
+    logSubmission({
+      questionType: "blank",
+      grammarPointId: q.id,
+      studentAnswer: filledSentence,
+      aiFeedback: { score: blanks.length ? Math.round((correctCount / blanks.length) * 10) : 0, isCorrect: correctCount === blanks.length },
+    });
+    setCompletedCount((c) => c + 1);
   }
 
   async function gradeOneOrder(q) {
@@ -169,26 +178,131 @@ export default function LessonPractice() {
     q.words.forEach((w, i) => {
       if ((studentWords[i] || "").toLowerCase() === w.answer.toLowerCase()) correctCount += 1;
     });
-
     const result = { correctCount, total: q.words.length };
     setResults((prev) => ({ ...prev, [q.id]: result }));
+    logSubmission({
+      questionType: "order",
+      grammarPointId: q.id,
+      studentAnswer: typed,
+      aiFeedback: { score: q.words.length ? Math.round((correctCount / q.words.length) * 10) : 0, isCorrect: correctCount === q.words.length },
+    });
+    setCompletedCount((c) => c + 1);
+  }
 
+  // ---- 논술형 카테고리 채점 ----
+  function mergeBlankResult(qId, blankId, total, data) {
+    setResults((prev) => {
+      const prevQ = prev[qId] || { perBlank: {}, correctCount: 0, total };
+      const perBlank = { ...prevQ.perBlank, [blankId]: data };
+      const correctCount = Object.values(perBlank).filter((r) => !r.error && r.isCorrect).length;
+      return { ...prev, [qId]: { perBlank, correctCount, total } };
+    });
+  }
+
+  async function gradeOneSummaryBlank(q, b) {
+    const a = answers[q.id] || {};
+    const studentAnswer = (a[b.id] || "").trim();
+    const total = q.parts.filter((p) => p.type === "blank").length;
     try {
-      await addDoc(collection(db, "submissions"), {
-        lessonId: lesson.id,
-        questionType: "order",
-        grammarPointId: q.id,
-        studentName: studentName.trim(),
-        studentNumber: studentNumber.trim(),
-        studentAnswer: typed,
-        aiFeedback: {
-          score: q.words.length ? Math.round((correctCount / q.words.length) * 10) : 0,
-          isCorrect: correctCount === q.words.length,
-        },
-        submittedAt: serverTimestamp(),
+      const res = await fetch("/api/grade-essay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "summary",
+          passage: q.passage,
+          marker: b.marker,
+          answer: b.answer,
+          conditions: b.conditions,
+          studentAnswer,
+        }),
       });
-    } catch (fireErr) {
-      console.error("제출 기록 저장 실패:", fireErr);
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        const err = new Error(data.error || "채점 서버 오류");
+        err.status = res.status;
+        err.raw = data.raw || data.detail;
+        throw err;
+      }
+      mergeBlankResult(q.id, b.id, total, data);
+      logSubmission({ questionType: "summary", grammarPointId: `${q.id}:${b.id}`, studentAnswer, aiFeedback: data });
+    } catch (err) {
+      mergeBlankResult(q.id, b.id, total, {
+        error: true,
+        message: err.message,
+        status: err.status,
+        raw: err.raw,
+        timestamp: new Date().toISOString(),
+      });
+    } finally {
+      setCompletedCount((c) => c + 1);
+    }
+  }
+
+  async function gradeOneFindWordBlank(q, b) {
+    const a = answers[q.id] || {};
+    const studentAnswer = (a[b.id] || "").trim();
+    const total = q.parts.filter((p) => p.type === "blank").length;
+    const passageWithBlank = q.parts
+      .map((p) => (p.type === "text" ? p.value : p.id === b.id ? "___" : p.answer))
+      .join(" ");
+    try {
+      const res = await fetch("/api/grade-essay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "findword", passage: passageWithBlank, answer: b.answer, studentAnswer }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        const err = new Error(data.error || "채점 서버 오류");
+        err.status = res.status;
+        err.raw = data.raw || data.detail;
+        throw err;
+      }
+      mergeBlankResult(q.id, b.id, total, data);
+      logSubmission({ questionType: "findword", grammarPointId: `${q.id}:${b.id}`, studentAnswer, aiFeedback: data });
+    } catch (err) {
+      mergeBlankResult(q.id, b.id, total, {
+        error: true,
+        message: err.message,
+        status: err.status,
+        raw: err.raw,
+        timestamp: new Date().toISOString(),
+      });
+    } finally {
+      setCompletedCount((c) => c + 1);
+    }
+  }
+
+  async function gradeOneCondition(q) {
+    const studentAnswer = (answers[q.id] || "").trim();
+    try {
+      const res = await fetch("/api/grade-essay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "condition",
+          before: q.before,
+          korean: q.korean,
+          answer: q.answer,
+          conditions: q.conditions,
+          after: q.after,
+          studentAnswer,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        const err = new Error(data.error || "채점 서버 오류");
+        err.status = res.status;
+        err.raw = data.raw || data.detail;
+        throw err;
+      }
+      setResults((prev) => ({ ...prev, [q.id]: data }));
+      logSubmission({ questionType: "condition", grammarPointId: q.id, studentAnswer, aiFeedback: data });
+    } catch (err) {
+      setResults((prev) => ({
+        ...prev,
+        [q.id]: { error: true, message: err.message, status: err.status, raw: err.raw, timestamp: new Date().toISOString() },
+      }));
     } finally {
       setCompletedCount((c) => c + 1);
     }
@@ -197,11 +311,21 @@ export default function LessonPractice() {
   async function handleGradeAll() {
     if (grading || !allFilled) return;
 
-    const jobs = [
-      ...grammarPoints.map((p) => () => gradeOnePoint(p)),
-      ...blankQuestions.map((q) => () => gradeOneBlank(q)),
-      ...orderQuestions.map((q) => () => gradeOneOrder(q)),
-    ];
+    const jobs = isEssay
+      ? [
+          ...summaryQuestions.flatMap((q) =>
+            q.parts.filter((p) => p.type === "blank").map((b) => () => gradeOneSummaryBlank(q, b))
+          ),
+          ...findWordQuestions.flatMap((q) =>
+            q.parts.filter((p) => p.type === "blank").map((b) => () => gradeOneFindWordBlank(q, b))
+          ),
+          ...conditionQuestions.map((q) => () => gradeOneCondition(q)),
+        ]
+      : [
+          ...grammarPoints.map((p) => () => gradeOnePoint(p)),
+          ...blankQuestions.map((q) => () => gradeOneBlank(q)),
+          ...orderQuestions.map((q) => () => gradeOneOrder(q)),
+        ];
 
     setGrading(true);
     setCompletedCount(0);
@@ -327,113 +451,167 @@ export default function LessonPractice() {
 
       <h1>{lesson.title}</h1>
 
-      <div className="section">
-        <h3>수업 본문</h3>
-        {allAttempted ? (
-          <details>
-            <summary style={{ cursor: "pointer", marginBottom: 8 }}>수업 본문 보기</summary>
-            <div className="card" style={{ whiteSpace: "pre-wrap" }}>{lesson.bodyText}</div>
-          </details>
-        ) : (
-          <div className="locked-box">
-            모든 문제를 채점받은 뒤에 본문을 볼 수 있습니다.
-          </div>
-        )}
-      </div>
-
-      <div className="section">
-        <h3>영작 문제</h3>
-        {grammarPoints.map((point, idx) => {
-          const result = results[point.id];
-          return (
-            <div key={point.id} className="card">
-              <div className="korean-sentence">{idx + 1}. {point.korean}</div>
-              <textarea
-                value={answers[point.id] || ""}
-                onChange={(e) =>
-                  setAnswers((prev) => ({ ...prev, [point.id]: e.target.value }))
-                }
-                placeholder="영어로 작문하세요"
-                disabled={grading || !!result}
-              />
-
-              {result && result.error && (
-                <div className="feedback incorrect">
-                  <p>채점 중 오류가 발생했습니다: {result.message}</p>
-                  <button
-                    className="error-copy-btn"
-                    onClick={() => copyError(point.korean, point.id, result)}
-                  >
-                    {copiedId === point.id ? "복사됨!" : "에러 복사하기"}
-                  </button>
-                </div>
-              )}
-
-              {result && !result.error && (
-                <div className={`feedback ${result.isCorrect ? "correct" : "incorrect"}`}>
-                  {point.grammarCategory && (
-                    <div className="grammar-note">{point.grammarCategory}</div>
-                  )}
-                  {point.grammarDetail && (
-                    <p className="muted" style={{ marginBottom: 8 }}>{point.grammarDetail}</p>
-                  )}
-                  <div className={`score ${result.isCorrect ? "correct" : "incorrect"}`}>
-                    {result.score}/10
-                  </div>
-                  <p style={{ marginTop: 8 }}>{result.explanation}</p>
-                  {result.suggestion && (
-                    <p className="muted" style={{ marginTop: 8 }}>
-                      제안: {result.suggestion}
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {orderQuestions.length > 0 && (
+      {!isEssay && (
         <div className="section">
-          <h3>순서 맞추기</h3>
-          {orderQuestions.map((q, idx) => (
-            <div key={q.id} className="card">
-              <p className="muted" style={{ marginBottom: 8 }}>{idx + 1}번</p>
-              <OrderQuestionPlay
-                question={q}
-                value={answers[q.id] || ""}
-                onChange={(v) => setAnswers((prev) => ({ ...prev, [q.id]: v }))}
-                disabled={grading || !!results[q.id]}
-                result={results[q.id]}
-                showHint={!!lesson.showTransformHint}
-              />
-            </div>
-          ))}
+          <h3>수업 본문</h3>
+          {allAttempted ? (
+            <details>
+              <summary style={{ cursor: "pointer", marginBottom: 8 }}>수업 본문 보기</summary>
+              <div className="card" style={{ whiteSpace: "pre-wrap" }}>{lesson.bodyText}</div>
+            </details>
+          ) : (
+            <div className="locked-box">모든 문제를 채점받은 뒤에 본문을 볼 수 있습니다.</div>
+          )}
         </div>
       )}
 
-      {blankQuestions.length > 0 && (
-        <div className="section">
-          <h3>단어 넣기</h3>
-          {blankQuestions.map((q, idx) => (
-            <div key={q.id} className="card">
-              <p className="muted" style={{ marginBottom: 8 }}>{idx + 1}번</p>
-              <BlankFillQuestion
-                question={q}
-                value={answers[q.id]}
-                onChange={(blankId, v) =>
-                  setAnswers((prev) => ({
-                    ...prev,
-                    [q.id]: { ...(prev[q.id] || {}), [blankId]: v },
-                  }))
-                }
-                disabled={grading || !!results[q.id]}
-                result={results[q.id]}
-                showHint={!!lesson.showTransformHint}
-              />
+      {!isEssay && (
+        <>
+          <div className="section">
+            <h3>영작 문제</h3>
+            {grammarPoints.map((point, idx) => {
+              const result = results[point.id];
+              return (
+                <div key={point.id} className="card">
+                  <div className="korean-sentence">{idx + 1}. {point.korean}</div>
+                  <textarea
+                    value={answers[point.id] || ""}
+                    onChange={(e) => setAnswers((prev) => ({ ...prev, [point.id]: e.target.value }))}
+                    placeholder="영어로 작문하세요"
+                    disabled={grading || !!result}
+                  />
+                  {result && result.error && (
+                    <div className="feedback incorrect">
+                      <p>채점 중 오류가 발생했습니다: {result.message}</p>
+                      <button className="error-copy-btn" onClick={() => copyError(point.korean, point.id, result)}>
+                        {copiedId === point.id ? "복사됨!" : "에러 복사하기"}
+                      </button>
+                    </div>
+                  )}
+                  {result && !result.error && (
+                    <div className={`feedback ${result.isCorrect ? "correct" : "incorrect"}`}>
+                      {point.grammarCategory && <div className="grammar-note">{point.grammarCategory}</div>}
+                      {point.grammarDetail && <p className="muted" style={{ marginBottom: 8 }}>{point.grammarDetail}</p>}
+                      <div className={`score ${result.isCorrect ? "correct" : "incorrect"}`}>{result.score}/10</div>
+                      <p style={{ marginTop: 8 }}>{result.explanation}</p>
+                      {result.suggestion && <p className="muted" style={{ marginTop: 8 }}>제안: {result.suggestion}</p>}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {orderQuestions.length > 0 && (
+            <div className="section">
+              <h3>순서 맞추기</h3>
+              {orderQuestions.map((q, idx) => (
+                <div key={q.id} className="card">
+                  <p className="muted" style={{ marginBottom: 8 }}>{idx + 1}번</p>
+                  <OrderQuestionPlay
+                    question={q}
+                    value={answers[q.id] || ""}
+                    onChange={(v) => setAnswers((prev) => ({ ...prev, [q.id]: v }))}
+                    disabled={grading || !!results[q.id]}
+                    result={results[q.id]}
+                    showHint={!!lesson.showTransformHint}
+                  />
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
+          )}
+
+          {blankQuestions.length > 0 && (
+            <div className="section">
+              <h3>단어 넣기</h3>
+              {blankQuestions.map((q, idx) => (
+                <div key={q.id} className="card">
+                  <p className="muted" style={{ marginBottom: 8 }}>{idx + 1}번</p>
+                  <BlankFillQuestion
+                    question={q}
+                    value={answers[q.id]}
+                    onChange={(blankId, v) =>
+                      setAnswers((prev) => ({ ...prev, [q.id]: { ...(prev[q.id] || {}), [blankId]: v } }))
+                    }
+                    disabled={grading || !!results[q.id]}
+                    result={results[q.id]}
+                    showHint={!!lesson.showTransformHint}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {isEssay && (
+        <>
+          {summaryQuestions.length > 0 && (
+            <div className="section">
+              <h3>요약문 빈칸</h3>
+              {summaryQuestions.map((q, idx) => (
+                <div key={q.id} className="card">
+                  <p className="muted" style={{ marginBottom: 8 }}>{idx + 1}번</p>
+                  <SummaryQuestionPlay
+                    question={q}
+                    value={answers[q.id]}
+                    onChange={(blankId, v) =>
+                      setAnswers((prev) => ({ ...prev, [q.id]: { ...(prev[q.id] || {}), [blankId]: v } }))
+                    }
+                    disabled={grading || !!results[q.id]}
+                    result={results[q.id]}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {findWordQuestions.length > 0 && (
+            <div className="section">
+              <h3>본문에서 찾아 쓰기</h3>
+              {findWordQuestions.map((q, idx) => (
+                <div key={q.id} className="card">
+                  <p className="muted" style={{ marginBottom: 8 }}>{idx + 1}번</p>
+                  <FindWordQuestionPlay
+                    question={q}
+                    value={answers[q.id]}
+                    onChange={(blankId, v) =>
+                      setAnswers((prev) => ({ ...prev, [q.id]: { ...(prev[q.id] || {}), [blankId]: v } }))
+                    }
+                    disabled={grading || !!results[q.id]}
+                    result={results[q.id]}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {conditionQuestions.length > 0 && (
+            <div className="section">
+              <h3>조건부 영작</h3>
+              {conditionQuestions.map((q, idx) => {
+                const result = results[q.id];
+                return (
+                  <div key={q.id} className="card">
+                    <p className="muted" style={{ marginBottom: 8 }}>{idx + 1}번</p>
+                    <ConditionEssayQuestionPlay
+                      question={q}
+                      value={answers[q.id]}
+                      onChange={(v) => setAnswers((prev) => ({ ...prev, [q.id]: v }))}
+                      disabled={grading || !!result}
+                      result={result}
+                    />
+                    {result && result.error && (
+                      <button className="error-copy-btn" onClick={() => copyError(q.korean, q.id, result)}>
+                        {copiedId === q.id ? "복사됨!" : "에러 복사하기"}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
 
       <div className="section">

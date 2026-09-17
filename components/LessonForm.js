@@ -4,6 +4,12 @@ import { useState } from "react";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 import BlankQuestionEditor, { tokenizeForBlanks } from "@/components/BlankQuestionEditor";
 import OrderQuestionEditor, { tokenizeForOrder } from "@/components/OrderQuestionEditor";
+import SummaryQuestionEditor, {
+  extractMarkers,
+  buildSummaryParts,
+} from "@/components/SummaryQuestionEditor";
+import FindWordQuestionEditor from "@/components/FindWordQuestionEditor";
+import ConditionEssayQuestionEditor from "@/components/ConditionEssayQuestionEditor";
 
 const makeEmptyPoint = () => ({
   id: crypto.randomUUID(),
@@ -14,20 +20,25 @@ const makeEmptyPoint = () => ({
   grammarDetail: "",
 });
 
-const makeEmptyBlankQuestion = () => ({
+const makeEmptyBlankQuestion = () => ({ id: crypto.randomUUID(), sentence: "", tokens: [] });
+const makeEmptyOrderQuestion = () => ({ id: crypto.randomUUID(), sentence: "", tokens: [] });
+const makeEmptySummaryQuestion = () => ({
   id: crypto.randomUUID(),
-  sentence: "",
-  tokens: [],
+  passage: "",
+  summaryTemplate: "",
+  blanksMeta: {},
 });
-
-const makeEmptyOrderQuestion = () => ({
+const makeEmptyFindWordQuestion = () => ({ id: crypto.randomUUID(), passage: "", tokens: [] });
+const makeEmptyConditionQuestion = () => ({
   id: crypto.randomUUID(),
-  sentence: "",
-  tokens: [],
+  before: "",
+  korean: "",
+  answer: "",
+  conditions: [],
+  after: "",
 });
 
 // 저장된 blank 문제(parts)를 다시 편집 가능한 {sentence, tokens} 형태로 되돌립니다.
-// (app/admin/lessons/[id]/edit/page.js에서 기존 수업을 불러올 때 사용)
 export function partsToEditable(parts) {
   const sentence = parts
     .map((p) => (p.type === "text" ? p.value : p.answer + (p.trailing || "")))
@@ -42,6 +53,19 @@ export function partsToEditable(parts) {
   return { sentence, tokens };
 }
 
+// "본문에서 찾아 쓰기" 저장된 parts를 편집 가능한 {passage, tokens}로 되돌립니다.
+export function findWordPartsToEditable(parts) {
+  const passage = parts
+    .map((p) => (p.type === "text" ? p.value : p.answer + (p.trailing || "")))
+    .join(" ");
+  const tokens = tokenizeForBlanks(passage).map((t, i) => {
+    const part = parts[i];
+    if (part && part.type === "blank") return { ...t, isBlank: true };
+    return t;
+  });
+  return { passage, tokens };
+}
+
 function buildBlankParts(tokens) {
   let blankIdx = 0;
   return tokens.map((t) => {
@@ -53,6 +77,18 @@ function buildBlankParts(tokens) {
         boxWord: (t.boxWord || t.core).trim() || t.core,
         trailing: t.trailing,
       };
+      blankIdx += 1;
+      return part;
+    }
+    return { type: "text", value: t.core + t.trailing };
+  });
+}
+
+function buildFindWordParts(tokens) {
+  let blankIdx = 0;
+  return tokens.map((t) => {
+    if (t.isBlank) {
+      const part = { type: "blank", id: `b${blankIdx}`, answer: t.core, trailing: t.trailing };
       blankIdx += 1;
       return part;
     }
@@ -78,36 +114,65 @@ function applyAiBlanks(sentence, blanksSpec) {
   return tokens;
 }
 
+// AI가 알려준 targetWord와 같은 단어의 "마지막 등장"을 빈칸으로 표시합니다.
+// (앞쪽 등장은 그대로 둬서 학생이 "찾을 단서"로 볼 수 있게)
+function applyAiFindWordBlank(passage, targetWord) {
+  const tokens = tokenizeForBlanks(passage);
+  const matches = tokens.filter((t) => t.core.toLowerCase() === String(targetWord || "").toLowerCase());
+  if (matches.length > 0) {
+    matches[matches.length - 1].isBlank = true;
+  }
+  return tokens;
+}
+
 // 수업 생성(app/admin/page.js)과 수업 수정(app/admin/lessons/[id]/edit/page.js)이
 // 공유하는 폼입니다. 저장 동작(Firestore addDoc/updateDoc)은 부모가 onSave로 받아
 // 처리하고, 이 컴포넌트는 입력값 관리 + 검증 + AI 자동 생성만 담당합니다.
 export default function LessonForm({
+  initialCategory = "general",
   initialTitle = "",
   initialBodyText = "",
   initialPoints = null,
   initialBlankQuestions = null,
   initialOrderQuestions = null,
   initialShowTransformHint = false,
+  initialSummaryQuestions = null,
+  initialFindWordQuestions = null,
+  initialConditionQuestions = null,
   onSave,
   saving = false,
   saveError = "",
   saveLabel = "저장",
 }) {
+  const [category, setCategory] = useState(initialCategory);
   const [title, setTitle] = useState(initialTitle);
   const [bodyText, setBodyText] = useState(initialBodyText);
+  const [formError, setFormError] = useState("");
+
+  // ---- 일반(문법 연습) 카테고리 상태 ----
   const [points, setPoints] = useState(
     initialPoints && initialPoints.length ? initialPoints : [makeEmptyPoint()]
   );
   const [blankQuestions, setBlankQuestions] = useState(initialBlankQuestions || []);
   const [orderQuestions, setOrderQuestions] = useState(initialOrderQuestions || []);
   const [showTransformHint, setShowTransformHint] = useState(initialShowTransformHint);
-  const [formError, setFormError] = useState("");
 
   const [translationCount, setTranslationCount] = useState(5);
   const [orderCount, setOrderCount] = useState(3);
   const [blankCount, setBlankCount] = useState(3);
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState("");
+
+  // ---- 학교 논술형 ver 카테고리 상태 ----
+  const [summaryQuestions, setSummaryQuestions] = useState(initialSummaryQuestions || []);
+  const [findWordQuestions, setFindWordQuestions] = useState(initialFindWordQuestions || []);
+  const [conditionQuestions, setConditionQuestions] = useState(initialConditionQuestions || []);
+
+  const [summaryCount, setSummaryCount] = useState(1);
+  const [findWordCount, setFindWordCount] = useState(3);
+  const [conditionCount, setConditionCount] = useState(2);
+  const [essayGenerating, setEssayGenerating] = useState(false);
+  const [essayGenError, setEssayGenError] = useState("");
 
   // ---- 영작 문제 ----
   function updatePoint(id, field, value) {
@@ -162,10 +227,58 @@ export default function LessonForm({
     );
   }
 
+  // ---- 요약문 빈칸 문제 ----
+  function addSummaryQuestion() {
+    setSummaryQuestions((prev) => [...prev, makeEmptySummaryQuestion()]);
+  }
+  function removeSummaryQuestion(id) {
+    setSummaryQuestions((prev) => prev.filter((q) => q.id !== id));
+  }
+  function updateSummaryField(id, field, value) {
+    setSummaryQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, [field]: value } : q)));
+  }
+
+  // ---- 본문에서 찾아 쓰기 문제 ----
+  function addFindWordQuestion() {
+    setFindWordQuestions((prev) => [...prev, makeEmptyFindWordQuestion()]);
+  }
+  function removeFindWordQuestion(id) {
+    setFindWordQuestions((prev) => prev.filter((q) => q.id !== id));
+  }
+  function updateFindWordPassage(id, passage) {
+    setFindWordQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, passage } : q)));
+  }
+  function updateFindWordTokens(id, tokensOrUpdater) {
+    setFindWordQuestions((prev) =>
+      prev.map((q) => {
+        if (q.id !== id) return q;
+        const newTokens =
+          typeof tokensOrUpdater === "function" ? tokensOrUpdater(q.tokens) : tokensOrUpdater;
+        return { ...q, tokens: newTokens };
+      })
+    );
+  }
+
+  // ---- 조건부 영작 문제 ----
+  function addConditionQuestion() {
+    setConditionQuestions((prev) => [...prev, makeEmptyConditionQuestion()]);
+  }
+  function removeConditionQuestion(id) {
+    setConditionQuestions((prev) => prev.filter((q) => q.id !== id));
+  }
+  function updateConditionQuestion(id, patch) {
+    setConditionQuestions((prev) => prev.map((q) => (q.id === id ? { ...q, ...patch } : q)));
+  }
+
   const hasAnyExistingContent =
     points.some((p) => p.korean.trim() || p.modelAnswer.trim()) ||
     blankQuestions.some((q) => q.sentence.trim()) ||
     orderQuestions.some((q) => q.sentence.trim());
+
+  const hasAnyEssayContent =
+    summaryQuestions.some((q) => q.passage.trim() || q.summaryTemplate.trim()) ||
+    findWordQuestions.some((q) => q.passage.trim()) ||
+    conditionQuestions.some((q) => q.korean.trim() || q.answer.trim());
 
   async function handleGenerateAll() {
     setGenError("");
@@ -265,9 +378,154 @@ export default function LessonForm({
     }
   }
 
+  async function handleGenerateEssayAll() {
+    setEssayGenError("");
+
+    if (!bodyText.trim()) {
+      setEssayGenError("본문을 먼저 입력해야 문제를 만들 수 있습니다.");
+      return;
+    }
+
+    const sCount = Number(summaryCount) || 0;
+    const fCount = Number(findWordCount) || 0;
+    const cCount = Number(conditionCount) || 0;
+
+    if (sCount + fCount + cCount === 0) {
+      setEssayGenError("최소 한 유형은 1개 이상이어야 합니다.");
+      return;
+    }
+
+    if (
+      hasAnyEssayContent &&
+      !window.confirm(
+        "이미 입력된 문제가 있습니다. 자동 생성하면 개수를 지정한 유형의 목록이 전부 교체됩니다. 계속할까요?"
+      )
+    ) {
+      return;
+    }
+
+    setEssayGenerating(true);
+    try {
+      const res = await fetch("/api/generate-essay-questions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bodyText,
+          summaryCount: sCount,
+          findWordCount: fCount,
+          conditionCount: cCount,
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok || data.error) {
+        setEssayGenError(
+          data.detail ? `${data.error} (${data.detail})` : data.error || "생성 중 오류가 발생했습니다."
+        );
+        return;
+      }
+
+      if (sCount > 0 && data.summary && data.summary.length > 0) {
+        setSummaryQuestions(
+          data.summary.map((it) => ({
+            id: crypto.randomUUID(),
+            passage: it.passage,
+            summaryTemplate: it.summary,
+            blanksMeta: Object.fromEntries(
+              it.blanks.map((b) => [b.marker, { answer: b.answer, conditions: b.conditions || [] }])
+            ),
+          }))
+        );
+      }
+
+      if (fCount > 0 && data.findword && data.findword.length > 0) {
+        setFindWordQuestions(
+          data.findword.map((it) => ({
+            id: crypto.randomUUID(),
+            passage: it.passage,
+            tokens: applyAiFindWordBlank(it.passage, it.targetWord),
+          }))
+        );
+      }
+
+      if (cCount > 0 && data.condition && data.condition.length > 0) {
+        setConditionQuestions(
+          data.condition.map((it) => ({
+            id: crypto.randomUUID(),
+            before: it.before || "",
+            korean: it.korean,
+            answer: it.answer,
+            conditions: it.conditions || [],
+            after: it.after || "",
+          }))
+        );
+      }
+
+      const requestedResults = [];
+      if (sCount > 0) requestedResults.push((data.summary || []).length > 0);
+      if (fCount > 0) requestedResults.push((data.findword || []).length > 0);
+      if (cCount > 0) requestedResults.push((data.condition || []).length > 0);
+
+      if (requestedResults.length > 0 && !requestedResults.some(Boolean)) {
+        setEssayGenError("본문에서 문제를 뽑아내지 못했습니다. 본문을 더 길게 입력해보세요.");
+      }
+    } catch (err) {
+      setEssayGenError("생성 중 오류가 발생했습니다: " + err.message);
+    } finally {
+      setEssayGenerating(false);
+    }
+  }
+
   function handleSubmit(e) {
     e.preventDefault();
     setFormError("");
+
+    if (category === "essay") {
+      const cleanSummaryQuestions = summaryQuestions
+        .filter((q) => q.passage.trim() && extractMarkers(q.summaryTemplate).length > 0)
+        .map((q, i) => ({
+          id: `sq${i}`,
+          passage: q.passage.trim(),
+          parts: buildSummaryParts(q.summaryTemplate, q.blanksMeta),
+        }));
+
+      const cleanFindWordQuestions = findWordQuestions
+        .filter((q) => q.passage.trim() && q.tokens.some((t) => t.isBlank))
+        .map((q, i) => ({ id: `fq${i}`, parts: buildFindWordParts(q.tokens) }));
+
+      const cleanConditionQuestions = conditionQuestions
+        .filter((q) => q.korean.trim() && q.answer.trim())
+        .map((q, i) => ({
+          id: `cq${i}`,
+          before: q.before.trim(),
+          korean: q.korean.trim(),
+          answer: q.answer.trim(),
+          conditions: q.conditions.map((c) => c.trim()).filter(Boolean),
+          after: q.after.trim(),
+        }));
+
+      const totalEssay =
+        cleanSummaryQuestions.length + cleanFindWordQuestions.length + cleanConditionQuestions.length;
+
+      if (!title.trim() || totalEssay === 0) {
+        setFormError("제목과, 세 유형 중 최소 1개의 논술형 문제가 필요합니다.");
+        return;
+      }
+
+      onSave({
+        title: title.trim(),
+        bodyText: bodyText.trim(),
+        category: "essay",
+        grammarPoints: [],
+        blankQuestions: [],
+        orderQuestions: [],
+        showTransformHint: false,
+        summaryQuestions: cleanSummaryQuestions,
+        findWordQuestions: cleanFindWordQuestions,
+        conditionQuestions: cleanConditionQuestions,
+      });
+      return;
+    }
 
     const cleanPoints = points
       .map((p) => {
@@ -306,15 +564,27 @@ export default function LessonForm({
     onSave({
       title: title.trim(),
       bodyText: bodyText.trim(),
+      category: "general",
       grammarPoints: cleanPoints.map((p, i) => ({ id: `gp${i}`, ...p })),
       blankQuestions: cleanBlankQuestions,
       orderQuestions: cleanOrderQuestions,
       showTransformHint,
+      summaryQuestions: [],
+      findWordQuestions: [],
+      conditionQuestions: [],
     });
   }
 
   return (
     <form onSubmit={handleSubmit} className="card">
+      <div className="field">
+        <label htmlFor="category">수업 유형</label>
+        <select id="category" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="general">일반 (문법 연습)</option>
+          <option value="essay">학교 논술형 ver</option>
+        </select>
+      </div>
+
       <div className="field">
         <label htmlFor="title">수업 제목</label>
         <input
@@ -326,7 +596,9 @@ export default function LessonForm({
         />
       </div>
       <div className="field">
-        <label htmlFor="bodyText">수업 본문 (영어)</label>
+        <label htmlFor="bodyText">
+          {category === "essay" ? "수업 본문 (영어, AI 문제 생성용)" : "수업 본문 (영어)"}
+        </label>
         <textarea
           id="bodyText"
           value={bodyText}
@@ -336,182 +608,309 @@ export default function LessonForm({
         />
       </div>
 
-      <div className="card" style={{ background: "var(--paper)", marginBottom: 20 }}>
-        <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", marginBottom: 0 }}>
-          <input
-            type="checkbox"
-            checked={showTransformHint}
-            onChange={(e) => setShowTransformHint(e.target.checked)}
-            style={{ width: "auto" }}
-          />
-          변형 포함 안내 문구 표시
-        </label>
-        <p className="muted" style={{ marginTop: 8 }}>
-          켜면, 순서 맞추기나 단어 넣기 문제 중 "변형"이 걸린 단어가 하나라도 있는
-          문제마다 "단, 변형이 포함되어 있음"이라는 문구가 학생 화면에 함께
-          나타납니다. 문제 하나하나 따로 설정하는 게 아니라 이 스위치 하나로 수업
-          전체에 적용돼요.
-        </p>
-      </div>
-
-      <div className="card" style={{ background: "var(--paper)", marginBottom: 20 }}>
-        <label style={{ marginBottom: 8 }}>AI로 문제 만들기</label>
-        <p className="muted" style={{ marginBottom: 12 }}>
-          본문에서 유형별로 지정한 개수만큼 문제를 자동으로 만들어줍니다. 개수를 0으로
-          두면 그 유형은 생성하지 않고 기존 목록을 그대로 둡니다. 생성 후에도 자유롭게
-          수정·삭제할 수 있어요.
-        </p>
-        <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 12 }}>
-          <div>
-            <label htmlFor="translationCount" style={{ marginBottom: 4 }}>영작 개수</label>
-            <input
-              id="translationCount"
-              type="text"
-              inputMode="numeric"
-              value={translationCount}
-              onChange={(e) => {
-                const v = e.target.value.replace(/[^0-9]/g, "");
-                setTranslationCount(v === "" ? "" : Math.min(20, Number(v)));
-              }}
-              style={{ width: 70 }}
-            />
-          </div>
-          <div>
-            <label htmlFor="orderCount" style={{ marginBottom: 4 }}>순서 맞추기 개수</label>
-            <input
-              id="orderCount"
-              type="text"
-              inputMode="numeric"
-              value={orderCount}
-              onChange={(e) => {
-                const v = e.target.value.replace(/[^0-9]/g, "");
-                setOrderCount(v === "" ? "" : Math.min(20, Number(v)));
-              }}
-              style={{ width: 70 }}
-            />
-          </div>
-          <div>
-            <label htmlFor="blankCount" style={{ marginBottom: 4 }}>단어 넣기 개수</label>
-            <input
-              id="blankCount"
-              type="text"
-              inputMode="numeric"
-              value={blankCount}
-              onChange={(e) => {
-                const v = e.target.value.replace(/[^0-9]/g, "");
-                setBlankCount(v === "" ? "" : Math.min(20, Number(v)));
-              }}
-              style={{ width: 70 }}
-            />
-          </div>
-        </div>
-        <button type="button" className="btn btn-accent" onClick={handleGenerateAll} disabled={generating}>
-          {generating ? "생성 중..." : "AI로 문제 만들기"}
-        </button>
-        {genError && <p className="error-text">{genError}</p>}
-      </div>
-
-      <h3 style={{ marginTop: 24 }}>영작 문제</h3>
-      {points.map((p, idx) => (
-        <div key={p.id} className="card" style={{ marginBottom: 12, background: "var(--paper)" }}>
-          <div className="field">
-            <label>한국어 문장 (문제로 제시됨) #{idx + 1}</label>
-            <textarea
-              value={p.korean}
-              onChange={(e) => updatePoint(p.id, "korean", e.target.value)}
-              rows={2}
-              placeholder="예: 그녀는 지난주부터 계속 아팠다."
-            />
-          </div>
-          <div className="field">
-            <label>모범 영어 답안</label>
-            <textarea
-              value={p.modelAnswer}
-              onChange={(e) => updatePoint(p.id, "modelAnswer", e.target.value)}
-              rows={2}
-              placeholder="예: She has been sick since last week."
-            />
-          </div>
-          <div className="field">
-            <label>문법 카테고리 (고등학교 문법 기준)</label>
-            <select
-              value={p.grammarCategory}
-              onChange={(e) => updatePoint(p.id, "grammarCategory", e.target.value)}
-            >
-              <option value="">선택하세요</option>
-              {GRAMMAR_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
-                </option>
-              ))}
-            </select>
-          </div>
-          {p.grammarCategory === OTHER_CATEGORY && (
-            <div className="field">
-              <label>카테고리 직접 입력</label>
+      {category === "general" && (
+        <>
+          <div className="card" style={{ background: "var(--paper)", marginBottom: 20 }}>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", marginBottom: 0 }}>
               <input
-                type="text"
-                value={p.customCategory}
-                onChange={(e) => updatePoint(p.id, "customCategory", e.target.value)}
-                placeholder="예: 원인/결과 접속사 (so that)"
+                type="checkbox"
+                checked={showTransformHint}
+                onChange={(e) => setShowTransformHint(e.target.checked)}
+                style={{ width: "auto" }}
               />
-            </div>
-          )}
-          <div className="field">
-            <label>세부 설명 (선택)</label>
-            <input
-              type="text"
-              value={p.grammarDetail}
-              onChange={(e) => updatePoint(p.id, "grammarDetail", e.target.value)}
-              placeholder="예: have/has + p.p. + since (계속 용법)"
-            />
+              변형 포함 안내 문구 표시
+            </label>
+            <p className="muted" style={{ marginTop: 8 }}>
+              켜면, 순서 맞추기나 단어 넣기 문제 중 "변형"이 걸린 단어가 하나라도 있는
+              문제마다 "단, 변형이 포함되어 있음"이라는 문구가 학생 화면에 함께
+              나타납니다. 문제 하나하나 따로 설정하는 게 아니라 이 스위치 하나로 수업
+              전체에 적용돼요.
+            </p>
           </div>
-          {points.length > 1 && (
-            <button type="button" className="btn btn-outline" onClick={() => removePoint(p.id)}>
-              이 문장 삭제
+
+          <div className="card" style={{ background: "var(--paper)", marginBottom: 20 }}>
+            <label style={{ marginBottom: 8 }}>AI로 문제 만들기</label>
+            <p className="muted" style={{ marginBottom: 12 }}>
+              본문에서 유형별로 지정한 개수만큼 문제를 자동으로 만들어줍니다. 개수를 0으로
+              두면 그 유형은 생성하지 않고 기존 목록을 그대로 둡니다. 생성 후에도 자유롭게
+              수정·삭제할 수 있어요.
+            </p>
+            <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 12 }}>
+              <div>
+                <label htmlFor="translationCount" style={{ marginBottom: 4 }}>영작 개수</label>
+                <input
+                  id="translationCount"
+                  type="text"
+                  inputMode="numeric"
+                  value={translationCount}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/[^0-9]/g, "");
+                    setTranslationCount(v === "" ? "" : Math.min(20, Number(v)));
+                  }}
+                  style={{ width: 70 }}
+                />
+              </div>
+              <div>
+                <label htmlFor="orderCount" style={{ marginBottom: 4 }}>순서 맞추기 개수</label>
+                <input
+                  id="orderCount"
+                  type="text"
+                  inputMode="numeric"
+                  value={orderCount}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/[^0-9]/g, "");
+                    setOrderCount(v === "" ? "" : Math.min(20, Number(v)));
+                  }}
+                  style={{ width: 70 }}
+                />
+              </div>
+              <div>
+                <label htmlFor="blankCount" style={{ marginBottom: 4 }}>단어 넣기 개수</label>
+                <input
+                  id="blankCount"
+                  type="text"
+                  inputMode="numeric"
+                  value={blankCount}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/[^0-9]/g, "");
+                    setBlankCount(v === "" ? "" : Math.min(20, Number(v)));
+                  }}
+                  style={{ width: 70 }}
+                />
+              </div>
+            </div>
+            <button type="button" className="btn btn-accent" onClick={handleGenerateAll} disabled={generating}>
+              {generating ? "생성 중..." : "AI로 문제 만들기"}
             </button>
+            {genError && <p className="error-text">{genError}</p>}
+          </div>
+
+          <h3 style={{ marginTop: 24 }}>영작 문제</h3>
+          {points.map((p, idx) => (
+            <div key={p.id} className="card" style={{ marginBottom: 12, background: "var(--paper)" }}>
+              <div className="field">
+                <label>한국어 문장 (문제로 제시됨) #{idx + 1}</label>
+                <textarea
+                  value={p.korean}
+                  onChange={(e) => updatePoint(p.id, "korean", e.target.value)}
+                  rows={2}
+                  placeholder="예: 그녀는 지난주부터 계속 아팠다."
+                />
+              </div>
+              <div className="field">
+                <label>모범 영어 답안</label>
+                <textarea
+                  value={p.modelAnswer}
+                  onChange={(e) => updatePoint(p.id, "modelAnswer", e.target.value)}
+                  rows={2}
+                  placeholder="예: She has been sick since last week."
+                />
+              </div>
+              <div className="field">
+                <label>문법 카테고리 (고등학교 문법 기준)</label>
+                <select
+                  value={p.grammarCategory}
+                  onChange={(e) => updatePoint(p.id, "grammarCategory", e.target.value)}
+                >
+                  <option value="">선택하세요</option>
+                  {GRAMMAR_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {p.grammarCategory === OTHER_CATEGORY && (
+                <div className="field">
+                  <label>카테고리 직접 입력</label>
+                  <input
+                    type="text"
+                    value={p.customCategory}
+                    onChange={(e) => updatePoint(p.id, "customCategory", e.target.value)}
+                    placeholder="예: 원인/결과 접속사 (so that)"
+                  />
+                </div>
+              )}
+              <div className="field">
+                <label>세부 설명 (선택)</label>
+                <input
+                  type="text"
+                  value={p.grammarDetail}
+                  onChange={(e) => updatePoint(p.id, "grammarDetail", e.target.value)}
+                  placeholder="예: have/has + p.p. + since (계속 용법)"
+                />
+              </div>
+              {points.length > 1 && (
+                <button type="button" className="btn btn-outline" onClick={() => removePoint(p.id)}>
+                  이 문장 삭제
+                </button>
+              )}
+            </div>
+          ))}
+          <button type="button" className="btn btn-outline" onClick={addPoint}>
+            + 영작 문제 추가
+          </button>
+
+          <h3 style={{ marginTop: 24 }}>순서 맞추기 문제 (선택)</h3>
+          {orderQuestions.length === 0 && (
+            <p className="muted" style={{ marginBottom: 12 }}>아직 추가된 문제가 없습니다.</p>
           )}
-        </div>
-      ))}
-      <button type="button" className="btn btn-outline" onClick={addPoint}>
-        + 영작 문제 추가
-      </button>
+          {orderQuestions.map((q) => (
+            <OrderQuestionEditor
+              key={q.id}
+              sentence={q.sentence}
+              tokens={q.tokens}
+              onChangeSentence={(v) => updateOrderSentence(q.id, v)}
+              onChangeTokens={(t) => updateOrderTokens(q.id, t)}
+              onRemove={() => removeOrderQuestion(q.id)}
+            />
+          ))}
+          <button type="button" className="btn btn-outline" onClick={addOrderQuestion}>
+            + 순서 맞추기 문제 추가
+          </button>
 
-      <h3 style={{ marginTop: 24 }}>순서 맞추기 문제 (선택)</h3>
-      {orderQuestions.length === 0 && (
-        <p className="muted" style={{ marginBottom: 12 }}>아직 추가된 문제가 없습니다.</p>
+          <h3 style={{ marginTop: 24 }}>단어 넣기 문제 (선택)</h3>
+          {blankQuestions.length === 0 && (
+            <p className="muted" style={{ marginBottom: 12 }}>아직 추가된 문제가 없습니다.</p>
+          )}
+          {blankQuestions.map((q) => (
+            <BlankQuestionEditor
+              key={q.id}
+              sentence={q.sentence}
+              tokens={q.tokens}
+              onChangeSentence={(v) => updateBlankSentence(q.id, v)}
+              onChangeTokens={(t) => updateBlankTokens(q.id, t)}
+              onRemove={() => removeBlankQuestion(q.id)}
+            />
+          ))}
+          <button type="button" className="btn btn-outline" onClick={addBlankQuestion}>
+            + 단어 넣기 문제 추가
+          </button>
+        </>
       )}
-      {orderQuestions.map((q) => (
-        <OrderQuestionEditor
-          key={q.id}
-          sentence={q.sentence}
-          tokens={q.tokens}
-          onChangeSentence={(v) => updateOrderSentence(q.id, v)}
-          onChangeTokens={(t) => updateOrderTokens(q.id, t)}
-          onRemove={() => removeOrderQuestion(q.id)}
-        />
-      ))}
-      <button type="button" className="btn btn-outline" onClick={addOrderQuestion}>
-        + 순서 맞추기 문제 추가
-      </button>
 
-      <h3 style={{ marginTop: 24 }}>단어 넣기 문제 (선택)</h3>
-      {blankQuestions.length === 0 && (
-        <p className="muted" style={{ marginBottom: 12 }}>아직 추가된 문제가 없습니다.</p>
+      {category === "essay" && (
+        <>
+          <div className="card" style={{ background: "var(--paper)", marginBottom: 20 }}>
+            <label style={{ marginBottom: 8 }}>AI로 문제 만들기</label>
+            <p className="muted" style={{ marginBottom: 12 }}>
+              위 "수업 본문"을 바탕으로 유형별로 지정한 개수만큼 자동으로 만들어줍니다.
+              조건 문구는 AI가 만든 초안이니, 생성 후 꼭 검토하고 다듬어서 쓰세요.
+            </p>
+            <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 12 }}>
+              <div>
+                <label htmlFor="summaryCount" style={{ marginBottom: 4 }}>요약문 빈칸 개수</label>
+                <input
+                  id="summaryCount"
+                  type="text"
+                  inputMode="numeric"
+                  value={summaryCount}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/[^0-9]/g, "");
+                    setSummaryCount(v === "" ? "" : Math.min(5, Number(v)));
+                  }}
+                  style={{ width: 70 }}
+                />
+              </div>
+              <div>
+                <label htmlFor="findWordCount" style={{ marginBottom: 4 }}>찾아 쓰기 개수</label>
+                <input
+                  id="findWordCount"
+                  type="text"
+                  inputMode="numeric"
+                  value={findWordCount}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/[^0-9]/g, "");
+                    setFindWordCount(v === "" ? "" : Math.min(10, Number(v)));
+                  }}
+                  style={{ width: 70 }}
+                />
+              </div>
+              <div>
+                <label htmlFor="conditionCount" style={{ marginBottom: 4 }}>조건부 영작 개수</label>
+                <input
+                  id="conditionCount"
+                  type="text"
+                  inputMode="numeric"
+                  value={conditionCount}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/[^0-9]/g, "");
+                    setConditionCount(v === "" ? "" : Math.min(10, Number(v)));
+                  }}
+                  style={{ width: 70 }}
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-accent"
+              onClick={handleGenerateEssayAll}
+              disabled={essayGenerating}
+            >
+              {essayGenerating ? "생성 중..." : "AI로 문제 만들기"}
+            </button>
+            {essayGenError && <p className="error-text">{essayGenError}</p>}
+          </div>
+
+          <h3 style={{ marginTop: 24 }}>요약문 빈칸 (선택)</h3>
+          {summaryQuestions.length === 0 && (
+            <p className="muted" style={{ marginBottom: 12 }}>아직 추가된 문제가 없습니다.</p>
+          )}
+          {summaryQuestions.map((q) => (
+            <SummaryQuestionEditor
+              key={q.id}
+              passage={q.passage}
+              summaryTemplate={q.summaryTemplate}
+              blanksMeta={q.blanksMeta}
+              onChangePassage={(v) => updateSummaryField(q.id, "passage", v)}
+              onChangeSummaryTemplate={(v) => updateSummaryField(q.id, "summaryTemplate", v)}
+              onChangeBlanksMeta={(v) => updateSummaryField(q.id, "blanksMeta", v)}
+              onRemove={() => removeSummaryQuestion(q.id)}
+            />
+          ))}
+          <button type="button" className="btn btn-outline" onClick={addSummaryQuestion}>
+            + 요약문 빈칸 문제 추가
+          </button>
+
+          <h3 style={{ marginTop: 24 }}>본문에서 찾아 쓰기 (선택)</h3>
+          {findWordQuestions.length === 0 && (
+            <p className="muted" style={{ marginBottom: 12 }}>아직 추가된 문제가 없습니다.</p>
+          )}
+          {findWordQuestions.map((q) => (
+            <FindWordQuestionEditor
+              key={q.id}
+              passage={q.passage}
+              tokens={q.tokens}
+              onChangePassage={(v) => updateFindWordPassage(q.id, v)}
+              onChangeTokens={(t) => updateFindWordTokens(q.id, t)}
+              onRemove={() => removeFindWordQuestion(q.id)}
+            />
+          ))}
+          <button type="button" className="btn btn-outline" onClick={addFindWordQuestion}>
+            + 찾아 쓰기 문제 추가
+          </button>
+
+          <h3 style={{ marginTop: 24 }}>조건부 영작 (선택)</h3>
+          {conditionQuestions.length === 0 && (
+            <p className="muted" style={{ marginBottom: 12 }}>아직 추가된 문제가 없습니다.</p>
+          )}
+          {conditionQuestions.map((q) => (
+            <ConditionEssayQuestionEditor
+              key={q.id}
+              before={q.before}
+              korean={q.korean}
+              answer={q.answer}
+              conditions={q.conditions}
+              after={q.after}
+              onChange={(patch) => updateConditionQuestion(q.id, patch)}
+              onRemove={() => removeConditionQuestion(q.id)}
+            />
+          ))}
+          <button type="button" className="btn btn-outline" onClick={addConditionQuestion}>
+            + 조건부 영작 문제 추가
+          </button>
+        </>
       )}
-      {blankQuestions.map((q) => (
-        <BlankQuestionEditor
-          key={q.id}
-          sentence={q.sentence}
-          tokens={q.tokens}
-          onChangeSentence={(v) => updateBlankSentence(q.id, v)}
-          onChangeTokens={(t) => updateBlankTokens(q.id, t)}
-          onRemove={() => removeBlankQuestion(q.id)}
-        />
-      ))}
-      <button type="button" className="btn btn-outline" onClick={addBlankQuestion}>
-        + 단어 넣기 문제 추가
-      </button>
 
       {formError && <p className="error-text">{formError}</p>}
       {saveError && <p className="error-text">{saveError}</p>}
