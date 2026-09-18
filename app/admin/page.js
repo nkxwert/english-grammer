@@ -21,6 +21,22 @@ import Link from "next/link";
 import { auth, db } from "@/lib/firebase";
 import LessonForm from "@/components/LessonForm";
 
+// 정렬 우선순위: 숨긴 수업은 맨 아래 → 관리자가 지정한 순서(order) → 최신순(생성일)
+// order가 없는 수업은 무한대로 취급해서 순서 지정된 수업들보다 뒤로 밀립니다.
+function sortLessons(a, b) {
+  const ah = a.hidden ? 1 : 0;
+  const bh = b.hidden ? 1 : 0;
+  if (ah !== bh) return ah - bh;
+
+  const ao = a.order ?? Number.MAX_SAFE_INTEGER;
+  const bo = b.order ?? Number.MAX_SAFE_INTEGER;
+  if (ao !== bo) return ao - bo;
+
+  const at = a.createdAt?.toMillis?.() ?? 0;
+  const bt = b.createdAt?.toMillis?.() ?? 0;
+  return bt - at;
+}
+
 export default function AdminDashboard() {
   const router = useRouter();
   const [user, setUser] = useState(undefined); // undefined = 확인 중
@@ -66,8 +82,7 @@ export default function AdminDashboard() {
       const q = query(collection(db, "lessons"), orderBy("createdAt", "desc"));
       const snap = await getDocs(q);
       const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      // 숨긴 수업은 맨 아래로 (Array.sort는 안정 정렬이라 그룹 내 순서는 유지됨)
-      list.sort((a, b) => (a.hidden ? 1 : 0) - (b.hidden ? 1 : 0));
+      list.sort(sortLessons);
       setLessons(list);
     } catch (err) {
       console.error(err);
@@ -186,6 +201,27 @@ export default function AdminDashboard() {
       loadLessons();
     } catch (err) {
       alert("변경 중 오류가 발생했습니다: " + err.message);
+    }
+  }
+
+  // 화면에 보이는 순서 그대로 두 항목을 맞바꾸고, 그 카테고리 전체에 순번(order)을
+  // 새로 매겨서 저장합니다. (처음 순서를 바꾸는 순간부터 order 필드가 기준이 됨)
+  async function handleMoveLesson(category, lessonId, direction) {
+    const categoryLessons = lessons.filter((l) => (l.category || "general") === category);
+    const idx = categoryLessons.findIndex((l) => l.id === lessonId);
+    const targetIdx = idx + direction;
+    if (idx === -1 || targetIdx < 0 || targetIdx >= categoryLessons.length) return;
+
+    const reordered = [...categoryLessons];
+    [reordered[idx], reordered[targetIdx]] = [reordered[targetIdx], reordered[idx]];
+
+    try {
+      await Promise.all(
+        reordered.map((l, i) => updateDoc(doc(db, "lessons", l.id), { order: i }))
+      );
+      loadLessons();
+    } catch (err) {
+      alert("순서 변경 중 오류가 발생했습니다: " + err.message);
     }
   }
 
@@ -321,9 +357,31 @@ export default function AdminDashboard() {
             }
             return (
               <div className="card">
-                {filteredLessons.map((l) => (
+                {filteredLessons.map((l, i) => (
                   <div key={l.id} className="lesson-list-item">
-                    <div>
+                    <div style={{ display: "flex", gap: 4, flexDirection: "column" }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => handleMoveLesson(lessonTab, l.id, -1)}
+                        disabled={i === 0}
+                        style={{ padding: "2px 8px", fontSize: 12, lineHeight: 1 }}
+                        aria-label="위로 이동"
+                      >
+                        ▲
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => handleMoveLesson(lessonTab, l.id, 1)}
+                        disabled={i === filteredLessons.length - 1}
+                        style={{ padding: "2px 8px", fontSize: 12, lineHeight: 1 }}
+                        aria-label="아래로 이동"
+                      >
+                        ▼
+                      </button>
+                    </div>
+                    <div style={{ flex: 1 }}>
                       <div style={{ fontWeight: 500, color: l.hidden ? "var(--muted)" : "inherit" }}>
                         {l.title} {l.hidden && <span className="muted">(숨김)</span>}
                       </div>

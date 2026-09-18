@@ -114,6 +114,36 @@ export default function LessonSubmissions() {
     return { label: gpId, category: "-" };
   }
 
+  function formatDateHeading(ts) {
+    const d = ts?.toDate?.();
+    if (!d) return "날짜 미상";
+    return d.toLocaleDateString("ko-KR", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      weekday: "short",
+    });
+  }
+
+  function formatTime(ts) {
+    const d = ts?.toDate?.();
+    if (!d) return "";
+    return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
+  }
+
+  // submissions는 이미 최신순으로 정렬되어 있으므로, 같은 날짜가 연속으로
+  // 나올 때만 묶으면 날짜별 그룹이 자연스럽게 만들어집니다.
+  const dateGroups = [];
+  submissions.forEach((s) => {
+    const key = formatDateHeading(s.submittedAt);
+    const last = dateGroups[dateGroups.length - 1];
+    if (last && last.key === key) {
+      last.items.push(s);
+    } else {
+      dateGroups.push({ key, items: [s] });
+    }
+  });
+
   return (
     <div className="page">
       <div className="topbar">
@@ -138,50 +168,64 @@ export default function LessonSubmissions() {
         {submissions.length === 0 ? (
           <p className="muted">아직 제출된 답안이 없습니다.</p>
         ) : (
-          <div>
-            {submissions.map((s) => {
-              const q = lookupQuestion(s.grammarPointId);
-              return (
-                <div key={s.id} className="card">
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "baseline",
-                      flexWrap: "wrap",
-                      gap: 8,
-                    }}
-                  >
-                    <div style={{ fontWeight: 500 }}>
-                      {s.studentName}{" "}
-                      <span className="muted">({s.studentNumber || "학번 없음"})</span>
-                    </div>
+          dateGroups.map((group) => (
+            <div key={group.key} style={{ marginBottom: 24 }}>
+              <p
+                style={{
+                  fontSize: 14,
+                  fontWeight: 500,
+                  color: "var(--muted)",
+                  borderBottom: "1px solid var(--line)",
+                  paddingBottom: 6,
+                  marginBottom: 12,
+                }}
+              >
+                {group.key} · {group.items.length}건
+              </p>
+              {group.items.map((s) => {
+                const q = lookupQuestion(s.grammarPointId);
+                return (
+                  <div key={s.id} className="card">
                     <div
-                      className={`score ${s.aiFeedback?.isCorrect ? "correct" : "incorrect"}`}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "baseline",
+                        flexWrap: "wrap",
+                        gap: 8,
+                      }}
                     >
-                      {s.aiFeedback?.score ?? "-"}/10
+                      <div style={{ fontWeight: 500 }}>
+                        {s.studentName}{" "}
+                        <span className="muted">({s.studentNumber || "학번 없음"})</span>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                        <span className="muted" style={{ fontSize: 12 }}>
+                          {formatTime(s.submittedAt)}
+                        </span>
+                        <div className={`score ${s.aiFeedback?.isCorrect ? "correct" : "incorrect"}`}>
+                          {s.aiFeedback?.score ?? "-"}/10
+                        </div>
+                      </div>
                     </div>
+
+                    <div className="grammar-note" style={{ marginTop: 10 }}>
+                      {q.category}
+                    </div>
+
+                    <p className="muted" style={{ marginTop: 8, marginBottom: 2 }}>
+                      {q.label}
+                    </p>
+                    <p style={{ margin: 0 }}>{s.studentAnswer}</p>
+
+                    <p className="muted" style={{ marginTop: 8, marginBottom: 0, fontSize: 13 }}>
+                      {s.aiFeedback?.isCorrect ? "정답" : "재검토 필요"}
+                    </p>
                   </div>
-
-                  <div className="grammar-note" style={{ marginTop: 10 }}>
-                    {q.category}
-                  </div>
-
-                  <p className="muted" style={{ marginTop: 8, marginBottom: 2 }}>
-                    {q.label}
-                  </p>
-                  <p style={{ margin: 0 }}>{s.studentAnswer}</p>
-
-                  <p
-                    className="muted"
-                    style={{ marginTop: 8, marginBottom: 0, fontSize: 13 }}
-                  >
-                    {s.aiFeedback?.isCorrect ? "정답" : "재검토 필요"}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          ))
         )}
       </div>
     </div>

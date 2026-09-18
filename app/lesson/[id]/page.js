@@ -547,13 +547,21 @@ export default function LessonPractice() {
       )}
 
       {isEssay && (
-        <>
-          {summaryQuestions.length > 0 && (
-            <div className="section">
-              <h3>요약문 빈칸</h3>
-              {summaryQuestions.map((q, idx) => (
+        <div className="section">
+          {[
+            ...summaryQuestions.map((q) => ({ type: "summary", q })),
+            ...findWordQuestions.map((q) => ({ type: "findword", q })),
+            ...conditionQuestions.map((q) => ({ type: "condition", q })),
+          ].map((item, idx) => {
+            const num = idx + 1;
+            const q = item.q;
+
+            if (item.type === "summary") {
+              return (
                 <div key={q.id} className="card">
-                  <p className="muted" style={{ marginBottom: 8 }}>{idx + 1}번</p>
+                  <p style={{ fontWeight: 500, marginBottom: 12 }}>
+                    {num}. 다음 글과 요약문을 읽고 &lt;조건&gt;에 맞추어 작성하시오.
+                  </p>
                   <SummaryQuestionPlay
                     question={q}
                     value={answers[q.id]}
@@ -564,16 +572,15 @@ export default function LessonPractice() {
                     result={results[q.id]}
                   />
                 </div>
-              ))}
-            </div>
-          )}
+              );
+            }
 
-          {findWordQuestions.length > 0 && (
-            <div className="section">
-              <h3>본문에서 찾아 쓰기</h3>
-              {findWordQuestions.map((q, idx) => (
+            if (item.type === "findword") {
+              return (
                 <div key={q.id} className="card">
-                  <p className="muted" style={{ marginBottom: 8 }}>{idx + 1}번</p>
+                  <p style={{ fontWeight: 500, marginBottom: 12 }}>
+                    {num}. 다음 글을 읽고 빈칸에 들어갈 말을 본문에서 찾아 쓰시오.
+                  </p>
                   <FindWordQuestionPlay
                     question={q}
                     value={answers[q.id]}
@@ -584,36 +591,31 @@ export default function LessonPractice() {
                     result={results[q.id]}
                   />
                 </div>
-              ))}
-            </div>
-          )}
+              );
+            }
 
-          {conditionQuestions.length > 0 && (
-            <div className="section">
-              <h3>조건부 영작</h3>
-              {conditionQuestions.map((q, idx) => {
-                const result = results[q.id];
-                return (
-                  <div key={q.id} className="card">
-                    <p className="muted" style={{ marginBottom: 8 }}>{idx + 1}번</p>
-                    <ConditionEssayQuestionPlay
-                      question={q}
-                      value={answers[q.id]}
-                      onChange={(v) => setAnswers((prev) => ({ ...prev, [q.id]: v }))}
-                      disabled={grading || !!result}
-                      result={result}
-                    />
-                    {result && result.error && (
-                      <button className="error-copy-btn" onClick={() => copyError(q.korean, q.id, result)}>
-                        {copiedId === q.id ? "복사됨!" : "에러 복사하기"}
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </>
+            const result = results[q.id];
+            return (
+              <div key={q.id} className="card">
+                <p style={{ fontWeight: 500, marginBottom: 12 }}>
+                  {num}. 다음 글을 읽고 밑줄 친 우리말을 &lt;조건&gt;에 맞추어 영작하시오.
+                </p>
+                <ConditionEssayQuestionPlay
+                  question={q}
+                  value={answers[q.id]}
+                  onChange={(v) => setAnswers((prev) => ({ ...prev, [q.id]: v }))}
+                  disabled={grading || !!result}
+                  result={result}
+                />
+                {result && result.error && (
+                  <button className="error-copy-btn" onClick={() => copyError(q.korean, q.id, result)}>
+                    {copiedId === q.id ? "복사됨!" : "에러 복사하기"}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
       )}
 
       <div className="section">
