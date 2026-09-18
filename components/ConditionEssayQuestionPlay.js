@@ -1,5 +1,7 @@
 "use client";
 
+import WordBox from "@/components/WordBox";
+
 export default function ConditionEssayQuestionPlay({ question, value, onChange, disabled, result }) {
   return (
     <div>
@@ -10,6 +12,9 @@ export default function ConditionEssayQuestionPlay({ question, value, onChange, 
         <p className="muted" style={{ marginBottom: 4 }}>한국어 (영작할 부분)</p>
         <p style={{ fontWeight: 500 }}>{question.korean}</p>
       </div>
+
+      {question.wordBank?.length > 0 && <WordBox words={question.wordBank} />}
+
       <textarea
         value={value || ""}
         onChange={(e) => onChange(e.target.value)}

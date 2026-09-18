@@ -1,4 +1,9 @@
-export default function ConditionsEditor({ conditions, onChange }) {
+export default function ConditionsEditor({
+  conditions,
+  onChange,
+  placeholder = (i) => `조건 ${i + 1} (예: to를 반드시 포함하는 비교 표현으로 5단어 이내)`,
+  addLabel = "+ 조건 추가",
+}) {
   function updateCondition(i, value) {
     const next = [...conditions];
     next[i] = value;
@@ -19,7 +24,7 @@ export default function ConditionsEditor({ conditions, onChange }) {
             type="text"
             value={c}
             onChange={(e) => updateCondition(i, e.target.value)}
-            placeholder={`조건 ${i + 1} (예: to를 반드시 포함하는 비교 표현으로 5단어 이내)`}
+            placeholder={placeholder(i)}
           />
           <button
             type="button"
@@ -32,7 +37,7 @@ export default function ConditionsEditor({ conditions, onChange }) {
         </div>
       ))}
       <button type="button" className="btn btn-outline" onClick={addCondition}>
-        + 조건 추가
+        {addLabel}
       </button>
     </div>
   );

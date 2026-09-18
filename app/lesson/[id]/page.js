@@ -213,6 +213,7 @@ export default function LessonPractice() {
           marker: b.marker,
           answer: b.answer,
           conditions: b.conditions,
+          wordBank: b.wordBank,
           studentAnswer,
         }),
       });
@@ -283,6 +284,7 @@ export default function LessonPractice() {
           type: "condition",
           before: q.before,
           korean: q.korean,
+          wordBank: q.wordBank,
           answer: q.answer,
           conditions: q.conditions,
           after: q.after,

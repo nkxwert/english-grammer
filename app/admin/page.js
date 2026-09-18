@@ -36,6 +36,7 @@ export default function AdminDashboard() {
   const [aiSettings, setAiSettings] = useState(null); // null = 로딩 중
   const [savingAiSettings, setSavingAiSettings] = useState(false);
   const [aiSettingsError, setAiSettingsError] = useState("");
+  const [lessonTab, setLessonTab] = useState("general");
 
   // 로그아웃 버튼으로 스스로 로그아웃한 경우엔 홈으로, 세션 만료 등 다른 이유로
   // 로그인이 풀린 경우엔 그대로 로그인 화면으로 보내기 위한 구분용 플래그.
@@ -292,55 +293,79 @@ export default function AdminDashboard() {
       <div className="section">
         <h1>수업 목록</h1>
         {lessonsError && <p className="error-text">{lessonsError}</p>}
+        <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+          <button
+            type="button"
+            className={lessonTab === "general" ? "btn btn-accent" : "btn btn-outline"}
+            onClick={() => setLessonTab("general")}
+          >
+            일반
+          </button>
+          <button
+            type="button"
+            className={lessonTab === "essay" ? "btn btn-accent" : "btn btn-outline"}
+            onClick={() => setLessonTab("essay")}
+          >
+            학교 논술형 ver
+          </button>
+        </div>
         {loadingLessons ? (
           <p className="muted">불러오는 중...</p>
-        ) : lessons.length === 0 ? (
-          <p className="muted">아직 만든 수업이 없습니다.</p>
         ) : (
-          <div className="card">
-            {lessons.map((l) => (
-              <div key={l.id} className="lesson-list-item">
-                <div>
-                  <div style={{ fontWeight: 500, color: l.hidden ? "var(--muted)" : "inherit" }}>
-                    {l.title} {l.hidden && <span className="muted">(숨김)</span>}
+          (() => {
+            const filteredLessons = lessons.filter(
+              (l) => (l.category || "general") === lessonTab
+            );
+            if (filteredLessons.length === 0) {
+              return <p className="muted">이 카테고리에는 아직 만든 수업이 없습니다.</p>;
+            }
+            return (
+              <div className="card">
+                {filteredLessons.map((l) => (
+                  <div key={l.id} className="lesson-list-item">
+                    <div>
+                      <div style={{ fontWeight: 500, color: l.hidden ? "var(--muted)" : "inherit" }}>
+                        {l.title} {l.hidden && <span className="muted">(숨김)</span>}
+                      </div>
+                      <div className="muted">
+                        문제{" "}
+                        {(l.category === "essay"
+                          ? (l.summaryQuestions?.length ?? 0) +
+                            (l.findWordQuestions?.length ?? 0) +
+                            (l.conditionQuestions?.length ?? 0)
+                          : (l.grammarPoints?.length ?? 0) +
+                            (l.blankQuestions?.length ?? 0) +
+                            (l.orderQuestions?.length ?? 0))}
+                        개
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <Link href={`/admin/lessons/${l.id}`} className="btn btn-outline">
+                        제출 현황
+                      </Link>
+                      <Link href={`/admin/lessons/${l.id}/edit`} className="btn btn-outline">
+                        수정
+                      </Link>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => handleToggleHidden(l.id, l.hidden)}
+                      >
+                        {l.hidden ? "숨김 해제" : "숨기기"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => handleDeleteLesson(l.id, l.title)}
+                      >
+                        삭제
+                      </button>
+                    </div>
                   </div>
-                  <div className="muted">
-                    {l.category === "essay" ? "학교 논술형 ver" : "일반"} · 문제{" "}
-                    {(l.category === "essay"
-                      ? (l.summaryQuestions?.length ?? 0) +
-                        (l.findWordQuestions?.length ?? 0) +
-                        (l.conditionQuestions?.length ?? 0)
-                      : (l.grammarPoints?.length ?? 0) +
-                        (l.blankQuestions?.length ?? 0) +
-                        (l.orderQuestions?.length ?? 0))}
-                    개
-                  </div>
-                </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <Link href={`/admin/lessons/${l.id}`} className="btn btn-outline">
-                    제출 현황
-                  </Link>
-                  <Link href={`/admin/lessons/${l.id}/edit`} className="btn btn-outline">
-                    수정
-                  </Link>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    onClick={() => handleToggleHidden(l.id, l.hidden)}
-                  >
-                    {l.hidden ? "숨김 해제" : "숨기기"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    onClick={() => handleDeleteLesson(l.id, l.title)}
-                  >
-                    삭제
-                  </button>
-                </div>
+                ))}
               </div>
-            ))}
-          </div>
+            );
+          })()
         )}
       </div>
     </div>

@@ -114,6 +114,7 @@ export default function EditLesson() {
     id: q.id || crypto.randomUUID(),
     before: q.before || "",
     korean: q.korean || "",
+    wordBank: q.wordBank || [],
     answer: q.answer || "",
     conditions: q.conditions || [],
     after: q.after || "",

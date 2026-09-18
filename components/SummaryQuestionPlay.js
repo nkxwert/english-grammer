@@ -1,5 +1,7 @@
 "use client";
 
+import WordBox from "@/components/WordBox";
+
 export default function SummaryQuestionPlay({ question, value, onChange, disabled, result }) {
   const blanks = question.parts.filter((p) => p.type === "blank");
 
@@ -39,9 +41,12 @@ export default function SummaryQuestionPlay({ question, value, onChange, disable
       </p>
 
       {blanks.map((b) => (
-        <p key={b.id} className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-          ({b.marker}) 조건: {b.conditions.length > 0 ? b.conditions.join(" / ") : "(없음)"}
-        </p>
+        <div key={b.id}>
+          <p className="muted" style={{ fontSize: 13, marginTop: 4 }}>
+            ({b.marker}) 조건: {b.conditions.length > 0 ? b.conditions.join(" / ") : "(없음)"}
+          </p>
+          {b.wordBank?.length > 0 && <WordBox words={b.wordBank} label={`보기 (${b.marker})`} />}
+        </div>
       ))}
 
       {blanks.map((b) => {

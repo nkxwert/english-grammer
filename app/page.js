@@ -47,6 +47,7 @@ function LessonList({ lessons }) {
 
 export default function Home() {
   const [lessons, setLessons] = useState(undefined); // undefined = 로딩 중
+  const [activeTab, setActiveTab] = useState("general");
 
   useEffect(() => {
     (async () => {
@@ -70,6 +71,7 @@ export default function Home() {
 
   const generalLessons = lessons.filter((l) => (l.category || "general") === "general");
   const essayLessons = lessons.filter((l) => l.category === "essay");
+  const visibleLessons = activeTab === "essay" ? essayLessons : generalLessons;
 
   return (
     <div className="page">
@@ -87,14 +89,25 @@ export default function Home() {
         </p>
       </div>
 
-      <div className="section">
-        <h3>일반 (문법 연습)</h3>
-        <LessonList lessons={generalLessons} />
+      <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
+        <button
+          type="button"
+          className={activeTab === "general" ? "btn btn-accent" : "btn btn-outline"}
+          onClick={() => setActiveTab("general")}
+        >
+          일반
+        </button>
+        <button
+          type="button"
+          className={activeTab === "essay" ? "btn btn-accent" : "btn btn-outline"}
+          onClick={() => setActiveTab("essay")}
+        >
+          학교 논술형 ver
+        </button>
       </div>
 
       <div className="section">
-        <h3>학교 논술형 ver</h3>
-        <LessonList lessons={essayLessons} />
+        <LessonList lessons={visibleLessons} />
       </div>
     </div>
   );

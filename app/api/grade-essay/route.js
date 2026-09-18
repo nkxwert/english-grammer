@@ -3,13 +3,14 @@ import { callAI } from "@/lib/aiClient";
 
 function buildPrompt(type, body) {
   if (type === "summary") {
-    const { passage, marker, answer, conditions, studentAnswer } = body;
+    const { passage, marker, answer, conditions, wordBank, studentAnswer } = body;
     const systemPrompt = `당신은 한국 고등학교 영어 논술형 시험을 채점하는 선생님입니다.
 학생은 글 전문을 읽고 요약문의 빈칸(${marker})에 들어갈 표현을 조건에 맞게 작성해야 합니다.
 
 채점 기준:
 - 글 전문의 내용과 문맥에 맞는 답인가
 - 주어진 조건을 모두 지켰는가 (단어 수, 반드시 포함할 단어/표현, 문법 형식 등)
+- <보기> 단어가 주어졌다면, 그 단어/어구를 모두 사용했는가
 - 모범 답안과 표현이 달라도 문맥에 맞고 조건을 지켰다면 정답으로 인정하세요
 - 조건을 하나라도 어겼다면 isCorrect는 false로 하고, explanation에서 어떤 조건을
   못 지켰는지 구체적으로 짚어주세요
@@ -21,7 +22,7 @@ function buildPrompt(type, body) {
   "explanation": "문맥에 맞는지, 조건을 지켰는지 한국어로 구체적으로 설명 (2~4문장)",
   "suggestion": "틀렸다면 올바른 답안 예시. 맞았다면 빈 문자열"
 }`;
-    const userPrompt = `글 전문:\n${passage}\n\n빈칸: (${marker})\n조건:\n${conditions.map((c) => `- ${c}`).join("\n")}\n모범 답안(참고용): ${answer}\n학생 답안: ${studentAnswer}`;
+    const userPrompt = `글 전문:\n${passage}\n\n빈칸: (${marker})\n조건:\n${conditions.map((c) => `- ${c}`).join("\n")}\n${wordBank && wordBank.length ? `<보기> (모두 사용해야 함): ${wordBank.join(", ")}\n` : ""}모범 답안(참고용): ${answer}\n학생 답안: ${studentAnswer}`;
     return { systemPrompt, userPrompt };
   }
 
@@ -49,7 +50,7 @@ function buildPrompt(type, body) {
   }
 
   // type === "condition"
-  const { before, korean, answer, conditions, after, studentAnswer } = body;
+  const { before, korean, wordBank, answer, conditions, after, studentAnswer } = body;
   const systemPrompt = `당신은 한국 고등학교 영어 논술형 시험을 채점하는 선생님입니다.
 본문 중 한 부분이 한국어로 제시되어 있고, 학생은 그 부분을 조건에 맞게 영작해서
 앞뒤 영어 본문과 자연스럽게 이어지도록 채워야 합니다.
@@ -57,7 +58,8 @@ function buildPrompt(type, body) {
 채점 기준:
 - 한국어 부분의 의미를 정확히 전달했는가
 - 앞뒤 문맥과 자연스럽게 이어지는가
-- 주어진 조건을 모두 지켰는가
+- 주어진 조건을 모두 지켰는가 (지정된 문법 구조를 정확히 사용했는지 포함)
+- <보기> 단어가 주어졌다면, 그 단어/어구를 모두 한 번씩 사용했는가
 - 모범 답안과 표현이 달라도 의미가 통하고 조건을 지켰다면 정답으로 인정하세요
 - 조건을 하나라도 어겼다면 isCorrect는 false로 하세요
 
@@ -68,7 +70,7 @@ function buildPrompt(type, body) {
   "explanation": "의미가 맞는지, 조건을 지켰는지 한국어로 구체적으로 설명 (2~4문장)",
   "suggestion": "틀렸다면 올바른 답안 예시. 맞았다면 빈 문자열"
 }`;
-  const userPrompt = `앞부분: ${before || "(없음)"}\n한국어(영작할 부분): ${korean}\n뒷부분: ${after || "(없음)"}\n조건:\n${conditions.map((c) => `- ${c}`).join("\n")}\n모범 답안(참고용): ${answer}\n학생 답안: ${studentAnswer}`;
+  const userPrompt = `앞부분: ${before || "(없음)"}\n한국어(영작할 부분): ${korean}\n뒷부분: ${after || "(없음)"}\n조건:\n${conditions.map((c) => `- ${c}`).join("\n")}\n${wordBank && wordBank.length ? `<보기> (모두 사용해야 함): ${wordBank.join(", ")}\n` : ""}모범 답안(참고용): ${answer}\n학생 답안: ${studentAnswer}`;
   return { systemPrompt, userPrompt };
 }
 

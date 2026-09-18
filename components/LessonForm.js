@@ -33,6 +33,7 @@ const makeEmptyConditionQuestion = () => ({
   id: crypto.randomUUID(),
   before: "",
   korean: "",
+  wordBank: [],
   answer: "",
   conditions: [],
   after: "",
@@ -432,7 +433,10 @@ export default function LessonForm({
             passage: it.passage,
             summaryTemplate: it.summary,
             blanksMeta: Object.fromEntries(
-              it.blanks.map((b) => [b.marker, { answer: b.answer, conditions: b.conditions || [] }])
+              it.blanks.map((b) => [
+                b.marker,
+                { answer: b.answer, conditions: b.conditions || [], wordBank: b.wordBank || [] },
+              ])
             ),
           }))
         );
@@ -454,6 +458,7 @@ export default function LessonForm({
             id: crypto.randomUUID(),
             before: it.before || "",
             korean: it.korean,
+            wordBank: it.wordBank || [],
             answer: it.answer,
             conditions: it.conditions || [],
             after: it.after || "",
@@ -499,6 +504,7 @@ export default function LessonForm({
           id: `cq${i}`,
           before: q.before.trim(),
           korean: q.korean.trim(),
+          wordBank: (q.wordBank || []).map((w) => w.trim()).filter(Boolean),
           answer: q.answer.trim(),
           conditions: q.conditions.map((c) => c.trim()).filter(Boolean),
           after: q.after.trim(),
