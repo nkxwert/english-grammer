@@ -53,6 +53,10 @@ export default function AdminDashboard() {
   const [savingAiSettings, setSavingAiSettings] = useState(false);
   const [aiSettingsError, setAiSettingsError] = useState("");
   const [lessonTab, setLessonTab] = useState("general");
+  const [draggingId, setDraggingId] = useState(null);
+  const [dragOrderIds, setDragOrderIds] = useState(null); // 드래그 중에만 사용하는 임시 순서
+  const dragOrderRef = useRef(null);
+  const rowRefs = useRef({});
 
   // 로그아웃 버튼으로 스스로 로그아웃한 경우엔 홈으로, 세션 만료 등 다른 이유로
   // 로그인이 풀린 경우엔 그대로 로그인 화면으로 보내기 위한 구분용 플래그.
@@ -204,25 +208,73 @@ export default function AdminDashboard() {
     }
   }
 
-  // 화면에 보이는 순서 그대로 두 항목을 맞바꾸고, 그 카테고리 전체에 순번(order)을
-  // 새로 매겨서 저장합니다. (처음 순서를 바꾸는 순간부터 order 필드가 기준이 됨)
-  async function handleMoveLesson(category, lessonId, direction) {
-    const categoryLessons = lessons.filter((l) => (l.category || "general") === category);
-    const idx = categoryLessons.findIndex((l) => l.id === lessonId);
-    const targetIdx = idx + direction;
-    if (idx === -1 || targetIdx < 0 || targetIdx >= categoryLessons.length) return;
+  // "≡" 손잡이를 누른 시점부터 손을 뗄 때까지 포인터를 추적해서, 다른 항목의
+  // 세로 중간선을 넘으면 그 항목과 자리를 바꿉니다. 손을 떼면 그 순서 그대로
+  // Firestore에 저장합니다. (HTML5 drag API는 모바일 터치에서 거의 동작하지
+  // 않아서, 마우스/터치를 함께 지원하는 Pointer Events로 직접 구현했습니다.)
+  function handleDragStart(e, lessonId, category) {
+    e.preventDefault();
+    const startIds = lessons
+      .filter((l) => (l.category || "general") === category)
+      .map((l) => l.id);
 
-    const reordered = [...categoryLessons];
-    [reordered[idx], reordered[targetIdx]] = [reordered[targetIdx], reordered[idx]];
+    dragOrderRef.current = startIds;
+    setDraggingId(lessonId);
+    setDragOrderIds(startIds);
 
-    try {
-      await Promise.all(
-        reordered.map((l, i) => updateDoc(doc(db, "lessons", l.id), { order: i }))
-      );
-      loadLessons();
-    } catch (err) {
-      alert("순서 변경 중 오류가 발생했습니다: " + err.message);
+    function onMove(ev) {
+      const y = ev.touches ? ev.touches[0].clientY : ev.clientY;
+      const prev = dragOrderRef.current;
+      const idx = prev.indexOf(lessonId);
+      if (idx === -1) return;
+
+      let next = null;
+
+      if (idx > 0) {
+        const aboveRect = rowRefs.current[prev[idx - 1]]?.getBoundingClientRect();
+        if (aboveRect && y < aboveRect.top + aboveRect.height / 2) {
+          next = [...prev];
+          [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+        }
+      }
+      if (!next && idx < prev.length - 1) {
+        const belowRect = rowRefs.current[prev[idx + 1]]?.getBoundingClientRect();
+        if (belowRect && y > belowRect.top + belowRect.height / 2) {
+          next = [...prev];
+          [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+        }
+      }
+
+      if (next) {
+        dragOrderRef.current = next;
+        setDragOrderIds(next);
+      }
     }
+
+    async function onUp() {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+
+      const finalIds = dragOrderRef.current;
+      setDraggingId(null);
+      setDragOrderIds(null);
+      dragOrderRef.current = null;
+
+      try {
+        await Promise.all(
+          finalIds.map((lid, i) => updateDoc(doc(db, "lessons", lid), { order: i }))
+        );
+        loadLessons();
+      } catch (err) {
+        alert("순서 변경 중 오류가 발생했습니다: " + err.message);
+        loadLessons();
+      }
+    }
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
   }
 
   async function handleLogout() {
@@ -352,35 +404,43 @@ export default function AdminDashboard() {
             const filteredLessons = lessons.filter(
               (l) => (l.category || "general") === lessonTab
             );
-            if (filteredLessons.length === 0) {
+            // 드래그 중이면 임시 순서(dragOrderIds)를, 아니면 평소 정렬 순서를 사용
+            const displayLessons =
+              dragOrderIds && filteredLessons.every((l) => dragOrderIds.includes(l.id))
+                ? dragOrderIds.map((lid) => filteredLessons.find((l) => l.id === lid)).filter(Boolean)
+                : filteredLessons;
+
+            if (displayLessons.length === 0) {
               return <p className="muted">이 카테고리에는 아직 만든 수업이 없습니다.</p>;
             }
             return (
               <div className="card">
-                {filteredLessons.map((l, i) => (
-                  <div key={l.id} className="lesson-list-item">
-                    <div style={{ display: "flex", gap: 4, flexDirection: "column" }}>
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        onClick={() => handleMoveLesson(lessonTab, l.id, -1)}
-                        disabled={i === 0}
-                        style={{ padding: "2px 8px", fontSize: 12, lineHeight: 1 }}
-                        aria-label="위로 이동"
-                      >
-                        ▲
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        onClick={() => handleMoveLesson(lessonTab, l.id, 1)}
-                        disabled={i === filteredLessons.length - 1}
-                        style={{ padding: "2px 8px", fontSize: 12, lineHeight: 1 }}
-                        aria-label="아래로 이동"
-                      >
-                        ▼
-                      </button>
-                    </div>
+                {displayLessons.map((l) => (
+                  <div
+                    key={l.id}
+                    ref={(el) => {
+                      rowRefs.current[l.id] = el;
+                    }}
+                    className="lesson-list-item"
+                    style={{ opacity: draggingId === l.id ? 0.5 : 1 }}
+                  >
+                    <button
+                      type="button"
+                      onPointerDown={(e) => handleDragStart(e, l.id, lessonTab)}
+                      style={{
+                        touchAction: "none",
+                        cursor: "grab",
+                        border: "none",
+                        background: "none",
+                        fontSize: 20,
+                        color: "var(--muted)",
+                        padding: "4px 10px",
+                        flexShrink: 0,
+                      }}
+                      aria-label="드래그해서 순서 변경"
+                    >
+                      ≡
+                    </button>
                     <div style={{ flex: 1 }}>
                       <div style={{ fontWeight: 500, color: l.hidden ? "var(--muted)" : "inherit" }}>
                         {l.title} {l.hidden && <span className="muted">(숨김)</span>}
