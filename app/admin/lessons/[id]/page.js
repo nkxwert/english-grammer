@@ -14,6 +14,7 @@ import {
 import Link from "next/link";
 import { auth, db } from "@/lib/firebase";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
+import { normalizeLesson } from "@/lib/normalizeLesson";
 
 function studentKeyOf(s) {
   return `${s.studentNumber || ""}__${s.studentName || ""}`;
@@ -81,7 +82,7 @@ export default function LessonSubmissions() {
     setLoadError("");
     try {
       const lessonSnap = await getDoc(doc(db, "lessons", id));
-      setLesson(lessonSnap.exists() ? { id: lessonSnap.id, ...lessonSnap.data() } : null);
+      setLesson(lessonSnap.exists() ? normalizeLesson(lessonSnap.id, lessonSnap.data()) : null);
 
       // where + 다른 필드 orderBy 조합은 Firestore 복합 인덱스가 필요해서,
       // 인덱스가 없으면 이 요청이 계속 실패했습니다(그래서 로딩이 안 끝났음).

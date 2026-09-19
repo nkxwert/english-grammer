@@ -11,6 +11,7 @@ import LessonForm, { partsToEditable, findWordPartsToEditable } from "@/componen
 import { orderWordsToEditable } from "@/components/OrderQuestionEditor";
 import { summaryPartsToEditable } from "@/components/SummaryQuestionEditor";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
+import { normalizeLesson } from "@/lib/normalizeLesson";
 
 export default function EditLesson() {
   const { id } = useParams();
@@ -34,7 +35,7 @@ export default function EditLesson() {
     (async () => {
       try {
         const snap = await getDoc(doc(db, "lessons", id));
-        setLesson(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+        setLesson(snap.exists() ? normalizeLesson(snap.id, snap.data()) : null);
       } catch (err) {
         console.error(err);
         setLoadError("수업을 불러오지 못했습니다: " + err.message);

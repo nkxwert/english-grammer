@@ -12,6 +12,7 @@ import OrderQuestionPlay from "@/components/OrderQuestionPlay";
 import SummaryQuestionPlay from "@/components/SummaryQuestionPlay";
 import FindWordQuestionPlay from "@/components/FindWordQuestionPlay";
 import ConditionEssayQuestionPlay from "@/components/ConditionEssayQuestionPlay";
+import { normalizeLesson } from "@/lib/normalizeLesson";
 
 export default function LessonPractice() {
   const { id } = useParams();
@@ -34,7 +35,7 @@ export default function LessonPractice() {
     (async () => {
       try {
         const snap = await getDoc(doc(db, "lessons", id));
-        setLesson(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+        setLesson(snap.exists() ? normalizeLesson(snap.id, snap.data()) : null);
       } catch (err) {
         console.error(err);
         setLesson(null);
