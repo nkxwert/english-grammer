@@ -13,6 +13,7 @@ import {
 } from "firebase/firestore";
 import Link from "next/link";
 import { auth, db } from "@/lib/firebase";
+import NotFoundDisplay from "@/components/NotFoundDisplay";
 
 function studentKeyOf(s) {
   return `${s.studentNumber || ""}__${s.studentName || ""}`;
@@ -111,8 +112,13 @@ export default function LessonSubmissions() {
   if (!lesson) {
     return (
       <div className="page">
-        <p>수업을 찾을 수 없습니다.</p>
-        <Link href="/admin" className="btn btn-outline">돌아가기</Link>
+        <div className="topbar">
+          <div className="brand">영작 연습장 · 관리자</div>
+        </div>
+        <NotFoundDisplay reason="이 수업은 존재하지 않아요." />
+        <div style={{ textAlign: "center" }}>
+          <Link href="/admin" className="btn btn-outline">돌아가기</Link>
+        </div>
       </div>
     );
   }

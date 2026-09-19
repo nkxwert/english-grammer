@@ -3,10 +3,14 @@ import { callAI } from "@/lib/aiClient";
 
 export async function POST(request) {
   try {
-    const { bodyText, summaryCount, findWordCount, conditionCount } = await request.json();
+    const { passages, summaryCount, findWordCount, conditionCount } = await request.json();
 
-    if (!bodyText || !bodyText.trim()) {
-      return NextResponse.json({ error: "본문이 필요합니다." }, { status: 400 });
+    const cleanPassages = Array.isArray(passages)
+      ? passages.map((p) => String(p || "").trim()).filter(Boolean).slice(0, 5)
+      : [];
+
+    if (cleanPassages.length === 0) {
+      return NextResponse.json({ error: "지문이 최소 1개 필요합니다." }, { status: 400 });
     }
 
     const sCount = Math.max(0, Math.min(5, Math.round(Number(summaryCount) || 0)));
@@ -20,6 +24,12 @@ export async function POST(request) {
     const systemPrompt = `당신은 한국 고등학교 영어 논술형(서술형) 내신 시험 문제를 만드는 선생님입니다.
 실제 고등학교 내신 논술형 문제의 관행을 따라 아래 세 가지 유형을 지정된 개수만큼 만드세요.
 
+여러 개의 지문이 주어집니다. 반드시 문제를 서로 다른 지문에 최대한 고르게 분산해서
+만드세요 (같은 지문에 문제가 몰리면 학생이 그 지문 하나만 봐도 다른 문제의 답을
+유추할 수 있게 되어 시험으로서 의미가 없어집니다). 지문 개수보다 문제 개수가 많다면
+그때만 한 지문에 문제가 2개 이상 배정되도록 하세요. 각 문제의 passage(또는 before/after)
+필드에는 그 문제가 실제로 사용한 지문의 내용을 그대로 넣으세요 (지문을 섞지 마세요).
+
 공통 원칙 (실제 내신 논술형 문제의 특징):
 - 조건은 막연하지 않고 구체적이어야 합니다: 단어 수 제한("5단어 이내로 작성"), 반드시
   포함해야 할 단어/어구 지정, 특정 문법 구조 지정(가정법 과거/과거완료, 가주어 it과
@@ -32,32 +42,33 @@ export async function POST(request) {
   제시하세요 (실제 시험에서 흔한 방식). 단순 어휘 채우기(패러프레이즈)에는 보기가
   없어도 됩니다 — 필요할 때만 넣으세요.
 
-1. "summary" (요약문/대화문 빈칸): 본문 내용을 재구성한 짧은 글(요약문이거나, 본문
-   내용을 언급하는 대화문 형식도 가능)을 만들고, 핵심 표현 1~3곳을 (A), (B), (C)로
-   표시하세요. 각 빈칸은 본문의 표현을 그대로 찾거나 형태를 바꿔서 채우는 것이
-   기본이며, 그중 하나 정도는 비교/배수 표현처럼 <보기> 단어를 배열해서 완성하는
-   유형으로 만들어도 좋습니다.
-   각 항목: { "passage": "글 전문 그대로", "summary": "요약문 또는 대화문 (빈칸은
-   (A)(B)(C)로 표시)", "blanks": [ { "marker": "A", "answer": "그 빈칸의 모범 답안",
+1. "summary" (요약문/대화문 빈칸): 지문 하나를 골라, 그 내용을 재구성한 짧은
+   글(요약문이거나, 본문 내용을 언급하는 대화문 형식도 가능)을 만들고, 핵심 표현
+   1~3곳을 (A), (B), (C)로 표시하세요. 각 빈칸은 본문의 표현을 그대로 찾거나
+   형태를 바꿔서 채우는 것이 기본이며, 그중 하나 정도는 비교/배수 표현처럼
+   <보기> 단어를 배열해서 완성하는 유형으로 만들어도 좋습니다.
+   각 항목: { "passage": "사용한 지문 전문 그대로", "summary": "요약문 또는 대화문
+   (빈칸은 (A)(B)(C)로 표시)", "blanks": [ { "marker": "A", "answer": "그 빈칸의 모범 답안",
    "conditions": ["조건1", "조건2"], "wordBank": ["필요한 경우만: 배열할 단어/어구들"] } ] }
    빈칸 개수는 문제당 1~3개.
 
-2. "findword" (본문에서 찾아 쓰기): 본문 중 한 단어를 빈칸으로 만들되, 그 단어와
-   같은 단어(형태가 달라도 됨, 예: 단수/복수, 시제)가 본문의 다른 부분에도 반드시
-   등장해야 합니다. 그래야 학생이 본문에서 그 단어를 "찾아서" 쓸 수 있습니다.
-   각 항목: { "passage": "본문 그대로", "targetWord": "빈칸으로 만들 단어(본문에
+2. "findword" (본문에서 찾아 쓰기): 지문 하나를 골라, 그 안의 한 단어를 빈칸으로
+   만들되, 그 단어와 같은 단어(형태가 달라도 됨, 예: 단수/복수, 시제)가 그 지문의
+   다른 부분에도 반드시 등장해야 합니다. 그래야 학생이 지문에서 그 단어를
+   "찾아서" 쓸 수 있습니다.
+   각 항목: { "passage": "사용한 지문 그대로", "targetWord": "빈칸으로 만들 단어(지문에
    등장하는 형태 그대로)" }
-   중요: targetWord와 같은 단어(어근)가 passage 안에 최소 2번 이상 나와야 합니다.
+   중요: targetWord와 같은 단어(어근)가 그 passage 안에 최소 2번 이상 나와야 합니다.
 
-3. "condition" (조건부 영작): 본문에서 한 문장(또는 구)을 골라 한국어로 번역하고,
-   나머지 앞뒤 문장은 영어 그대로 유지하세요. 조건에는 반드시 특정 문법 구조를
-   하나 지정하세요(가정법 과거/과거완료, 가주어-진주어 it~that, it~that 강조구문,
-   원급/비교급/배수 비교 구문 중 본문 문맥에 자연스러운 것). 그 문법 구조를 만드는 데
-   필요한 단어/어구를 wordBank에 3~6개 담고, "wordBank에 주어진 것을 모두 한 번씩
-   사용할 것"을 조건에 포함하세요.
-   각 항목: { "before": "빈칸 앞 영어 본문", "korean": "빈칸 부분의 한국어 번역",
+3. "condition" (조건부 영작): 지문 하나를 골라, 그 안의 한 문장(또는 구)을 한국어로
+   번역하고, 나머지 앞뒤 문장은 영어 그대로 유지하세요. 조건에는 반드시 특정 문법
+   구조를 하나 지정하세요(가정법 과거/과거완료, 가주어-진주어 it~that, it~that
+   강조구문, 원급/비교급/배수 비교 구문 중 문맥에 자연스러운 것). 그 문법 구조를
+   만드는 데 필요한 단어/어구를 wordBank에 3~6개 담고, "wordBank에 주어진 것을
+   모두 한 번씩 사용할 것"을 조건에 포함하세요.
+   각 항목: { "before": "사용한 지문에서 빈칸 앞 부분", "korean": "빈칸 부분의 한국어 번역",
    "wordBank": ["필요한 단어/어구들"], "answer": "그 부분의 모범 영어 답안",
-   "conditions": ["조건1(문법 구조 지정)", "조건2(wordBank 모두 사용)"], "after": "빈칸 뒤 영어 본문" }
+   "conditions": ["조건1(문법 구조 지정)", "조건2(wordBank 모두 사용)"], "after": "사용한 지문에서 빈칸 뒤 부분" }
 
 반드시 아래 JSON 형식으로만 응답하세요. 다른 텍스트, 설명, 코드블록 없이:
 {
@@ -68,7 +79,11 @@ export async function POST(request) {
 summary는 정확히 ${sCount}개, findword는 정확히 ${fCount}개, condition은 정확히
 ${cCount}개 만드세요. 개수가 0인 유형은 빈 배열 []로 응답하세요.`;
 
-    const userPrompt = `본문:\n${bodyText.trim()}\n\nsummary ${sCount}개, findword ${fCount}개, condition ${cCount}개`;
+    const passagesText = cleanPassages
+      .map((p, i) => `지문 ${i + 1}:\n${p}`)
+      .join("\n\n");
+
+    const userPrompt = `${passagesText}\n\nsummary ${sCount}개, findword ${fCount}개, condition ${cCount}개 (지문 ${cleanPassages.length}개에 최대한 고르게 분산)`;
 
     const totalCount = sCount + fCount + cCount;
     const rawText = await callAI(systemPrompt, userPrompt, {

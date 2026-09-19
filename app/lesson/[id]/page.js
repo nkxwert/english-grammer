@@ -6,6 +6,7 @@ import Link from "next/link";
 import { addDoc, collection, doc, getDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import LoadingOverlay from "@/components/LoadingOverlay";
+import NotFoundDisplay from "@/components/NotFoundDisplay";
 import BlankFillQuestion from "@/components/BlankFillQuestion";
 import OrderQuestionPlay from "@/components/OrderQuestionPlay";
 import SummaryQuestionPlay from "@/components/SummaryQuestionPlay";
@@ -384,7 +385,10 @@ export default function LessonPractice() {
   if (lesson === null) {
     return (
       <div className="page">
-        <p>수업을 찾을 수 없습니다. 링크를 다시 확인해주세요.</p>
+        <div className="topbar">
+          <div className="brand">영작 연습장</div>
+        </div>
+        <NotFoundDisplay reason="이 수업 링크는 존재하지 않아요. 링크를 다시 확인해주세요." />
       </div>
     );
   }

@@ -140,6 +140,7 @@ export default function LessonForm({
   initialSummaryQuestions = null,
   initialFindWordQuestions = null,
   initialConditionQuestions = null,
+  initialEssayPassages = null,
   onSave,
   saving = false,
   saveError = "",
@@ -168,12 +169,28 @@ export default function LessonForm({
   const [summaryQuestions, setSummaryQuestions] = useState(initialSummaryQuestions || []);
   const [findWordQuestions, setFindWordQuestions] = useState(initialFindWordQuestions || []);
   const [conditionQuestions, setConditionQuestions] = useState(initialConditionQuestions || []);
+  // AI 생성용 지문 여러 개 (같은 지문 하나에서만 뽑으면 학생이 한 지문만 봐도
+  // 다른 문제 답까지 유추할 수 있어서, 4~5개까지 넣어 문제를 분산시킬 수 있게 함.
+  const [essayPassages, setEssayPassages] = useState(
+    initialEssayPassages && initialEssayPassages.length ? initialEssayPassages : [""]
+  );
 
   const [summaryCount, setSummaryCount] = useState(1);
   const [findWordCount, setFindWordCount] = useState(3);
   const [conditionCount, setConditionCount] = useState(2);
   const [essayGenerating, setEssayGenerating] = useState(false);
   const [essayGenError, setEssayGenError] = useState("");
+
+  // ---- 논술형 지문 목록 ----
+  function updateEssayPassage(index, value) {
+    setEssayPassages((prev) => prev.map((p, i) => (i === index ? value : p)));
+  }
+  function addEssayPassage() {
+    setEssayPassages((prev) => (prev.length >= 5 ? prev : [...prev, ""]));
+  }
+  function removeEssayPassage(index) {
+    setEssayPassages((prev) => (prev.length === 1 ? prev : prev.filter((_, i) => i !== index)));
+  }
 
   // ---- 영작 문제 ----
   function updatePoint(id, field, value) {
@@ -382,8 +399,10 @@ export default function LessonForm({
   async function handleGenerateEssayAll() {
     setEssayGenError("");
 
-    if (!bodyText.trim()) {
-      setEssayGenError("본문을 먼저 입력해야 문제를 만들 수 있습니다.");
+    const cleanPassages = essayPassages.map((p) => p.trim()).filter(Boolean);
+
+    if (cleanPassages.length === 0) {
+      setEssayGenError("지문을 최소 1개 입력해야 문제를 만들 수 있습니다.");
       return;
     }
 
@@ -411,7 +430,7 @@ export default function LessonForm({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          bodyText,
+          passages: cleanPassages,
           summaryCount: sCount,
           findWordCount: fCount,
           conditionCount: cCount,
@@ -520,7 +539,8 @@ export default function LessonForm({
 
       onSave({
         title: title.trim(),
-        bodyText: bodyText.trim(),
+        bodyText: "",
+        essayPassages: essayPassages.map((p) => p.trim()).filter(Boolean),
         category: "essay",
         grammarPoints: [],
         blankQuestions: [],
@@ -578,6 +598,7 @@ export default function LessonForm({
       summaryQuestions: [],
       findWordQuestions: [],
       conditionQuestions: [],
+      essayPassages: [],
     });
   }
 
@@ -601,18 +622,52 @@ export default function LessonForm({
           placeholder="예: Lesson 4 - 현재완료"
         />
       </div>
-      <div className="field">
-        <label htmlFor="bodyText">
-          {category === "essay" ? "수업 본문 (영어, AI 문제 생성용)" : "수업 본문 (영어)"}
-        </label>
-        <textarea
-          id="bodyText"
-          value={bodyText}
-          onChange={(e) => setBodyText(e.target.value)}
-          rows={6}
-          placeholder="교과서 본문을 붙여넣으세요."
-        />
-      </div>
+      {category === "general" && (
+        <div className="field">
+          <label htmlFor="bodyText">수업 본문 (영어)</label>
+          <textarea
+            id="bodyText"
+            value={bodyText}
+            onChange={(e) => setBodyText(e.target.value)}
+            rows={6}
+            placeholder="교과서 본문을 붙여넣으세요."
+          />
+        </div>
+      )}
+
+      {category === "essay" && (
+        <div className="field">
+          <label>지문 목록 (영어, AI 문제 생성용 — 4~5개 권장)</label>
+          <p className="muted" style={{ marginBottom: 12 }}>
+            지문을 여러 개 넣으면 AI가 문제를 여러 지문에 나눠서 만들어요. 지문 하나로만
+            문제를 만들면 학생이 그 지문 하나만 봐도 다른 문제의 답까지 찾을 수 있어서,
+            가능하면 서로 다른 지문 4~5개를 넣는 걸 권장해요.
+          </p>
+          {essayPassages.map((p, i) => (
+            <div key={i} className="card" style={{ marginBottom: 12, background: "var(--paper)" }}>
+              <div className="field">
+                <label>지문 {i + 1}</label>
+                <textarea
+                  value={p}
+                  onChange={(e) => updateEssayPassage(i, e.target.value)}
+                  rows={5}
+                  placeholder="교과서나 다른 글의 지문을 붙여넣으세요."
+                />
+              </div>
+              {essayPassages.length > 1 && (
+                <button type="button" className="btn btn-outline" onClick={() => removeEssayPassage(i)}>
+                  이 지문 삭제
+                </button>
+              )}
+            </div>
+          ))}
+          {essayPassages.length < 5 && (
+            <button type="button" className="btn btn-outline" onClick={addEssayPassage}>
+              + 지문 추가 ({essayPassages.length}/5)
+            </button>
+          )}
+        </div>
+      )}
 
       {category === "general" && (
         <>
@@ -800,8 +855,9 @@ export default function LessonForm({
           <div className="card" style={{ background: "var(--paper)", marginBottom: 20 }}>
             <label style={{ marginBottom: 8 }}>AI로 문제 만들기</label>
             <p className="muted" style={{ marginBottom: 12 }}>
-              위 "수업 본문"을 바탕으로 유형별로 지정한 개수만큼 자동으로 만들어줍니다.
-              조건 문구는 AI가 만든 초안이니, 생성 후 꼭 검토하고 다듬어서 쓰세요.
+              위 지문 목록을 바탕으로 유형별로 지정한 개수만큼 자동으로 만들어줍니다.
+              지문이 여러 개면 문제를 지문마다 고르게 나눠서 만들어요. 조건 문구는
+              AI가 만든 초안이니, 생성 후 꼭 검토하고 다듬어서 쓰세요.
             </p>
             <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginBottom: 12 }}>
               <div>

@@ -10,6 +10,7 @@ import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 import LessonForm, { partsToEditable, findWordPartsToEditable } from "@/components/LessonForm";
 import { orderWordsToEditable } from "@/components/OrderQuestionEditor";
 import { summaryPartsToEditable } from "@/components/SummaryQuestionEditor";
+import NotFoundDisplay from "@/components/NotFoundDisplay";
 
 export default function EditLesson() {
   const { id } = useParams();
@@ -66,9 +67,14 @@ export default function EditLesson() {
   if (!lesson) {
     return (
       <div className="page">
+        <div className="topbar">
+          <div className="brand">영작 연습장 · 관리자</div>
+        </div>
         {loadError && <p className="error-text">{loadError}</p>}
-        <p>수업을 찾을 수 없습니다.</p>
-        <Link href="/admin" className="btn btn-outline">돌아가기</Link>
+        <NotFoundDisplay reason="이 수업은 존재하지 않아요." />
+        <div style={{ textAlign: "center" }}>
+          <Link href="/admin" className="btn btn-outline">돌아가기</Link>
+        </div>
       </div>
     );
   }
@@ -120,6 +126,15 @@ export default function EditLesson() {
     after: q.after || "",
   }));
 
+  // 구버전 논술형 수업은 지문이 essayPassages 없이 bodyText 하나뿐이었으므로,
+  // 그 경우 bodyText를 지문 1개로 취급해 복원합니다.
+  const initialEssayPassages =
+    lesson.essayPassages && lesson.essayPassages.length
+      ? lesson.essayPassages
+      : lesson.bodyText
+      ? [lesson.bodyText]
+      : [];
+
   return (
     <div className="page">
       <div className="topbar">
@@ -141,6 +156,7 @@ export default function EditLesson() {
         initialSummaryQuestions={initialSummaryQuestions}
         initialFindWordQuestions={initialFindWordQuestions}
         initialConditionQuestions={initialConditionQuestions}
+        initialEssayPassages={initialEssayPassages}
         onSave={handleSave}
         saving={saving}
         saveError={saveError}

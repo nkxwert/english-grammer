@@ -1,0 +1,19 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import NotFoundDisplay from "@/components/NotFoundDisplay";
+
+export default function NotFound() {
+  const pathname = usePathname();
+
+  return (
+    <div className="page">
+      <div className="topbar">
+        <div className="brand">영작 연습장</div>
+      </div>
+      <NotFoundDisplay
+        reason={`요청하신 페이지를 찾을 수 없어요 (404)${pathname ? ` — 경로: ${pathname}` : ""}`}
+      />
+    </div>
+  );
+}
