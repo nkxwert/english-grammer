@@ -34,12 +34,12 @@ export default function ConditionEssayQuestionEditor({
       </div>
       <div className="field">
         <label>조건</label>
-        <ConditionsEditor conditions={conditions} onChange={(c) => onChange({ conditions: c })} />
+        <ConditionsEditor conditions={conditions || []} onChange={(c) => onChange({ conditions: c })} />
       </div>
       <div className="field">
         <label>보기 단어 (선택 — 학생이 반드시 사용해야 할 단어/어구를 박스로 보여줍니다)</label>
         <ConditionsEditor
-          conditions={wordBank}
+          conditions={wordBank || []}
           onChange={(w) => onChange({ wordBank: w })}
           placeholder={(i) => `보기 단어 ${i + 1} (예: have immunity to)`}
           addLabel="+ 보기 단어 추가"

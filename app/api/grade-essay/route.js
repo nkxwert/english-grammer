@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { callAI } from "@/lib/aiClient";
 
+export const maxDuration = 60;
+
 function buildPrompt(type, body) {
   if (type === "summary") {
     const { passage, marker, answer, conditions, wordBank, studentAnswer } = body;

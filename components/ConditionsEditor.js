@@ -4,21 +4,23 @@ export default function ConditionsEditor({
   placeholder = (i) => `조건 ${i + 1} (예: to를 반드시 포함하는 비교 표현으로 5단어 이내)`,
   addLabel = "+ 조건 추가",
 }) {
+  const safeConditions = conditions || [];
+
   function updateCondition(i, value) {
-    const next = [...conditions];
+    const next = [...safeConditions];
     next[i] = value;
     onChange(next);
   }
   function addCondition() {
-    onChange([...conditions, ""]);
+    onChange([...safeConditions, ""]);
   }
   function removeCondition(i) {
-    onChange(conditions.filter((_, idx) => idx !== i));
+    onChange(safeConditions.filter((_, idx) => idx !== i));
   }
 
   return (
     <div>
-      {conditions.map((c, i) => (
+      {safeConditions.map((c, i) => (
         <div key={i} style={{ display: "flex", gap: 6, marginBottom: 6 }}>
           <input
             type="text"

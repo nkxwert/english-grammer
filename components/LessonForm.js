@@ -11,6 +11,20 @@ import SummaryQuestionEditor, {
 import FindWordQuestionEditor from "@/components/FindWordQuestionEditor";
 import ConditionEssayQuestionEditor from "@/components/ConditionEssayQuestionEditor";
 
+// AI 응답은 형태가 살짝 어긋나서 오는 경우가 있어서(필드 누락, 배열이어야 할
+// 자리에 문자열/객체가 오는 등), undefined만 걸러주는 "|| []" 정도로는 부족했습니다.
+// 여기 헬퍼들은 "값이 존재하는가"가 아니라 "정말 그 타입인가"까지 확인해서,
+// 어떤 식으로 어긋나 있어도 항상 안전한 값을 돌려줍니다.
+function asArray(v) {
+  return Array.isArray(v) ? v : [];
+}
+function asString(v) {
+  return typeof v === "string" ? v : "";
+}
+function asStringArray(v) {
+  return asArray(v).filter((x) => typeof x === "string");
+}
+
 const makeEmptyPoint = () => ({
   id: crypto.randomUUID(),
   korean: "",
@@ -102,14 +116,16 @@ function buildFindWordParts(tokens) {
 function applyAiBlanks(sentence, blanksSpec) {
   const tokens = tokenizeForBlanks(sentence);
   const claimed = new Set();
-  (blanksSpec || []).forEach((b) => {
-    const wordLower = String(b.word || "").toLowerCase();
+  asArray(blanksSpec).forEach((b) => {
+    if (!b || typeof b !== "object") return;
+    const wordLower = asString(b.word).toLowerCase();
+    if (!wordLower) return;
     const match = tokens.find((t) => !claimed.has(t.key) && t.core.toLowerCase() === wordLower);
     if (match) {
       claimed.add(match.key);
       match.isBlank = true;
       match.transform = !!b.transform;
-      match.boxWord = String(b.boxWord || match.core).trim() || match.core;
+      match.boxWord = (asString(b.boxWord) || match.core).trim() || match.core;
     }
   });
   return tokens;
@@ -119,7 +135,8 @@ function applyAiBlanks(sentence, blanksSpec) {
 // (앞쪽 등장은 그대로 둬서 학생이 "찾을 단서"로 볼 수 있게)
 function applyAiFindWordBlank(passage, targetWord) {
   const tokens = tokenizeForBlanks(passage);
-  const matches = tokens.filter((t) => t.core.toLowerCase() === String(targetWord || "").toLowerCase());
+  const wordLower = asString(targetWord).toLowerCase();
+  const matches = wordLower ? tokens.filter((t) => t.core.toLowerCase() === wordLower) : [];
   if (matches.length > 0) {
     matches[matches.length - 1].isBlank = true;
   }
@@ -336,55 +353,81 @@ export default function LessonForm({
           blankCount: bCount,
         }),
       });
-      const data = await res.json();
+
+      let data;
+      try {
+        data = await res.json();
+      } catch (parseErr) {
+        setGenError(
+          `요청이 너무 오래 걸려서 응답을 받지 못했어요 (상태 코드 ${res.status}). ` +
+            "문제 개수를 줄여서 다시 시도해보세요."
+        );
+        return;
+      }
 
       if (!res.ok || data.error) {
-        setGenError(data.detail ? `${data.error} (${data.detail})` : data.error || "생성 중 오류가 발생했습니다.");
+        const extra = data.detail || data.raw;
+        setGenError(
+          extra
+            ? `${data.error} — 서버 응답: ${String(extra).slice(0, 300)}`
+            : data.error || "생성 중 오류가 발생했습니다."
+        );
         return;
       }
 
       const knownCategories = GRAMMAR_CATEGORIES.filter((c) => c !== OTHER_CATEGORY);
 
-      if (tCount > 0 && data.translation && data.translation.length > 0) {
-        setPoints(
-          data.translation.map((it) => {
+      if (tCount > 0 && asArray(data.translation).length > 0) {
+        const items = asArray(data.translation)
+          .map((it) => {
+            if (!it || typeof it !== "object") return null;
+            const korean = asString(it.korean);
+            const modelAnswer = asString(it.englishSentence);
+            if (!korean || !modelAnswer) return null;
             const isKnown = knownCategories.includes(it.grammarCategory);
             return {
               id: crypto.randomUUID(),
-              korean: it.korean,
-              modelAnswer: it.englishSentence,
+              korean,
+              modelAnswer,
               grammarCategory: isKnown ? it.grammarCategory : OTHER_CATEGORY,
-              customCategory: isKnown ? "" : it.grammarCategory,
-              grammarDetail: it.grammarDetail || "",
+              customCategory: isKnown ? "" : asString(it.grammarCategory),
+              grammarDetail: asString(it.grammarDetail),
             };
           })
-        );
+          .filter(Boolean);
+        if (items.length > 0) setPoints(items);
       }
 
-      if (oCount > 0 && data.order && data.order.length > 0) {
-        setOrderQuestions(
-          data.order.map((it) => ({
-            id: crypto.randomUUID(),
-            sentence: it.sentence,
-            tokens: tokenizeForOrder(it.sentence),
-          }))
-        );
+      if (oCount > 0 && asArray(data.order).length > 0) {
+        const items = asArray(data.order)
+          .map((it) => {
+            const sentence = it && typeof it === "object" ? asString(it.sentence) : "";
+            if (!sentence) return null;
+            return { id: crypto.randomUUID(), sentence, tokens: tokenizeForOrder(sentence) };
+          })
+          .filter(Boolean);
+        if (items.length > 0) setOrderQuestions(items);
       }
 
-      if (bCount > 0 && data.blank && data.blank.length > 0) {
-        setBlankQuestions(
-          data.blank.map((it) => ({
-            id: crypto.randomUUID(),
-            sentence: it.sentence,
-            tokens: applyAiBlanks(it.sentence, it.blanks),
-          }))
-        );
+      if (bCount > 0 && asArray(data.blank).length > 0) {
+        const items = asArray(data.blank)
+          .map((it) => {
+            const sentence = it && typeof it === "object" ? asString(it.sentence) : "";
+            if (!sentence) return null;
+            return {
+              id: crypto.randomUUID(),
+              sentence,
+              tokens: applyAiBlanks(sentence, asArray(it.blanks)),
+            };
+          })
+          .filter(Boolean);
+        if (items.length > 0) setBlankQuestions(items);
       }
 
       const requestedResults = [];
-      if (tCount > 0) requestedResults.push((data.translation || []).length > 0);
-      if (oCount > 0) requestedResults.push((data.order || []).length > 0);
-      if (bCount > 0) requestedResults.push((data.blank || []).length > 0);
+      if (tCount > 0) requestedResults.push(asArray(data.translation).length > 0);
+      if (oCount > 0) requestedResults.push(asArray(data.order).length > 0);
+      if (bCount > 0) requestedResults.push(asArray(data.blank).length > 0);
 
       if (requestedResults.length > 0 && !requestedResults.some(Boolean)) {
         setGenError("본문에서 문제를 뽑아내지 못했습니다. 본문을 더 길게 입력해보세요.");
@@ -436,59 +479,103 @@ export default function LessonForm({
           conditionCount: cCount,
         }),
       });
-      const data = await res.json();
 
-      if (!res.ok || data.error) {
+      let data;
+      try {
+        data = await res.json();
+      } catch (parseErr) {
         setEssayGenError(
-          data.detail ? `${data.error} (${data.detail})` : data.error || "생성 중 오류가 발생했습니다."
+          `요청이 너무 오래 걸려서 응답을 받지 못했어요 (상태 코드 ${res.status}). ` +
+            "지문 개수나 한 번에 요청하는 문제 개수를 줄여서 다시 시도해보세요."
         );
         return;
       }
 
-      if (sCount > 0 && data.summary && data.summary.length > 0) {
-        setSummaryQuestions(
-          data.summary.map((it) => ({
-            id: crypto.randomUUID(),
-            passage: it.passage,
-            summaryTemplate: it.summary,
-            blanksMeta: Object.fromEntries(
-              it.blanks.map((b) => [
-                b.marker,
-                { answer: b.answer, conditions: b.conditions || [], wordBank: b.wordBank || [] },
-              ])
-            ),
-          }))
+      if (!res.ok || data.error) {
+        const extra = data.detail || data.raw;
+        setEssayGenError(
+          extra
+            ? `${data.error} — 서버 응답: ${String(extra).slice(0, 300)}`
+            : data.error || "생성 중 오류가 발생했습니다."
         );
+        return;
       }
 
-      if (fCount > 0 && data.findword && data.findword.length > 0) {
-        setFindWordQuestions(
-          data.findword.map((it) => ({
-            id: crypto.randomUUID(),
-            passage: it.passage,
-            tokens: applyAiFindWordBlank(it.passage, it.targetWord),
-          }))
-        );
+      if (sCount > 0 && asArray(data.summary).length > 0) {
+        const items = asArray(data.summary)
+          .map((it) => {
+            if (!it || typeof it !== "object") return null;
+            const summaryTemplate = asString(it.summary);
+            const markersInText = extractMarkers(summaryTemplate);
+            const blanks = asArray(it.blanks)
+              .filter((b) => b && typeof b === "object" && typeof b.marker === "string" && b.marker)
+              .map((b) => ({
+                marker: b.marker.toUpperCase(),
+                answer: asString(b.answer),
+                conditions: asStringArray(b.conditions),
+                wordBank: asStringArray(b.wordBank),
+              }))
+              // AI가 blanks 데이터는 만들어놓고 summary 텍스트에는 (A) 표시를
+              // 안 넣는 경우가 있어서, 텍스트에 실제로 등장하는 marker만 인정합니다.
+              .filter((b) => markersInText.includes(b.marker));
+            if (blanks.length === 0) return null;
+            return {
+              id: crypto.randomUUID(),
+              passage: asString(it.passage),
+              summaryTemplate,
+              blanksMeta: Object.fromEntries(
+                blanks.map((b) => [
+                  b.marker,
+                  { answer: b.answer, conditions: b.conditions, wordBank: b.wordBank },
+                ])
+              ),
+            };
+          })
+          .filter(Boolean);
+        if (items.length > 0) setSummaryQuestions(items);
       }
 
-      if (cCount > 0 && data.condition && data.condition.length > 0) {
-        setConditionQuestions(
-          data.condition.map((it) => ({
-            id: crypto.randomUUID(),
-            before: it.before || "",
-            korean: it.korean,
-            wordBank: it.wordBank || [],
-            answer: it.answer,
-            conditions: it.conditions || [],
-            after: it.after || "",
-          }))
-        );
+      if (fCount > 0 && asArray(data.findword).length > 0) {
+        const items = asArray(data.findword)
+          .map((it) => {
+            if (!it || typeof it !== "object") return null;
+            const passage = asString(it.passage);
+            if (!passage) return null;
+            return {
+              id: crypto.randomUUID(),
+              passage,
+              tokens: applyAiFindWordBlank(passage, asString(it.targetWord)),
+            };
+          })
+          .filter(Boolean);
+        if (items.length > 0) setFindWordQuestions(items);
+      }
+
+      if (cCount > 0 && asArray(data.condition).length > 0) {
+        const items = asArray(data.condition)
+          .map((it) => {
+            if (!it || typeof it !== "object") return null;
+            const korean = asString(it.korean);
+            const answer = asString(it.answer);
+            if (!korean || !answer) return null;
+            return {
+              id: crypto.randomUUID(),
+              before: asString(it.before),
+              korean,
+              wordBank: asStringArray(it.wordBank),
+              answer,
+              conditions: asStringArray(it.conditions),
+              after: asString(it.after),
+            };
+          })
+          .filter(Boolean);
+        if (items.length > 0) setConditionQuestions(items);
       }
 
       const requestedResults = [];
-      if (sCount > 0) requestedResults.push((data.summary || []).length > 0);
-      if (fCount > 0) requestedResults.push((data.findword || []).length > 0);
-      if (cCount > 0) requestedResults.push((data.condition || []).length > 0);
+      if (sCount > 0) requestedResults.push(asArray(data.summary).length > 0);
+      if (fCount > 0) requestedResults.push(asArray(data.findword).length > 0);
+      if (cCount > 0) requestedResults.push(asArray(data.condition).length > 0);
 
       if (requestedResults.length > 0 && !requestedResults.some(Boolean)) {
         setEssayGenError("본문에서 문제를 뽑아내지 못했습니다. 본문을 더 길게 입력해보세요.");
@@ -961,6 +1048,7 @@ export default function LessonForm({
               key={q.id}
               before={q.before}
               korean={q.korean}
+              wordBank={q.wordBank}
               answer={q.answer}
               conditions={q.conditions}
               after={q.after}

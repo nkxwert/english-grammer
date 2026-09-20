@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { callAI, getAiSettings } from "@/lib/aiClient";
 import { GRAMMAR_CATEGORIES } from "@/lib/grammarCategories";
 
+export const maxDuration = 60;
+
 export async function POST(request) {
   try {
     const { korean, modelAnswer, grammarCategory, grammarDetail, studentAnswer } =

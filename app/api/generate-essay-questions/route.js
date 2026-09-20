@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { callAI } from "@/lib/aiClient";
 
+// Vercel 서버리스 함수의 기본 실행 제한은 10초라서, 지문이 여러 개고 문제
+// 개수가 많으면 AI 응답이 그보다 오래 걸려 502(Bad Gateway)로 끊겼습니다.
+// Hobby 플랜에서 지정 가능한 최대치인 60초로 늘려서 이 문제를 줄입니다.
+export const maxDuration = 60;
+
 export async function POST(request) {
   try {
     const { passages, summaryCount, findWordCount, conditionCount } = await request.json();
@@ -47,9 +52,17 @@ export async function POST(request) {
    1~3곳을 (A), (B), (C)로 표시하세요. 각 빈칸은 본문의 표현을 그대로 찾거나
    형태를 바꿔서 채우는 것이 기본이며, 그중 하나 정도는 비교/배수 표현처럼
    <보기> 단어를 배열해서 완성하는 유형으로 만들어도 좋습니다.
+   중요: "summary" 필드의 빈칸은 반드시 (A), (B), (C) 형태로만 표시하세요.
+   "_____"나 "____" 같은 밑줄 표시는 절대 쓰지 마세요.
+   나쁜 예: "Mosquitoes locate their victims by detecting _____, sweat chemicals"
+   좋은 예: "Mosquitoes locate their victims by detecting (A), sweat chemicals"
+   그리고 "blanks" 배열에 적은 marker(예: "A")는 "summary" 텍스트 안에 실제로
+   "(A)" 형태로 등장해야 합니다. blanks에는 있는데 텍스트에는 없는 marker를
+   만들지 마세요.
    각 항목: { "passage": "사용한 지문 전문 그대로", "summary": "요약문 또는 대화문
-   (빈칸은 (A)(B)(C)로 표시)", "blanks": [ { "marker": "A", "answer": "그 빈칸의 모범 답안",
-   "conditions": ["조건1", "조건2"], "wordBank": ["필요한 경우만: 배열할 단어/어구들"] } ] }
+   (빈칸은 반드시 (A)(B)(C)로 표시, 밑줄 금지)", "blanks": [ { "marker": "A",
+   "answer": "그 빈칸의 모범 답안", "conditions": ["조건1", "조건2"],
+   "wordBank": ["필요한 경우만: 배열할 단어/어구들"] } ] }
    빈칸 개수는 문제당 1~3개.
 
 2. "findword" (본문에서 찾아 쓰기): 지문 하나를 골라, 그 안의 한 단어를 빈칸으로
@@ -86,9 +99,18 @@ ${cCount}개 만드세요. 개수가 0인 유형은 빈 배열 []로 응답하�
     const userPrompt = `${passagesText}\n\nsummary ${sCount}개, findword ${fCount}개, condition ${cCount}개 (지문 ${cleanPassages.length}개에 최대한 고르게 분산)`;
 
     const totalCount = sCount + fCount + cCount;
-    const rawText = await callAI(systemPrompt, userPrompt, {
-      maxTokens: Math.min(6000, totalCount * 350 + 400),
-    });
+
+    // 각 문제 항목이 사용한 지문의 내용을 그대로 다시 포함하기 때문에(passage나
+    // before+after), 지문이 길면 항목당 필요한 토큰도 비례해서 늘어납니다.
+    // 문항 개수만 보고 예산을 잡으면 지문이 길 때 응답이 중간에 잘려서
+    // JSON 파싱에 실패하므로, 지문의 평균 길이를 반영해서 예산을 계산합니다.
+    const avgPassageChars =
+      cleanPassages.reduce((sum, p) => sum + p.length, 0) / cleanPassages.length;
+    const avgPassageTokens = Math.ceil(avgPassageChars / 3); // 대략적인 글자→토큰 환산
+    const perItemTokens = avgPassageTokens + 250; // 조건/보기/빈칸 등 부가 필드 몫
+    const maxTokens = Math.min(8000, totalCount * perItemTokens + 600);
+
+    const rawText = await callAI(systemPrompt, userPrompt, { maxTokens });
 
     const cleaned = rawText.replace(/```json|```/g, "").trim();
 
@@ -103,13 +125,21 @@ ${cCount}개 만드세요. 개수가 0인 유형은 빈 배열 []로 응답하�
       );
     }
 
+    // 정규식 특수문자 이스케이프 (마커/단어를 정규식에 안전하게 넣기 위함)
+    function escapeRegExp(s) {
+      return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+
+    // summary: blanks에 적힌 marker가 실제로 summary 텍스트 안에 "(A)" 형태로
+    // 있는지 확인합니다. AI가 가끔 blanks 데이터는 정상으로 만들어놓고 정작
+    // summary 텍스트에는 "_____" 같은 밑줄을 써서, 화면에서 빈칸으로 안 바뀌고
+    // 밑줄이 그대로 노출되는 문제가 있었습니다.
     const summary = Array.isArray(parsed.summary)
       ? parsed.summary
           .filter((it) => it && it.passage && it.summary && Array.isArray(it.blanks) && it.blanks.length > 0)
-          .map((it) => ({
-            passage: String(it.passage).trim(),
-            summary: String(it.summary).trim(),
-            blanks: it.blanks
+          .map((it) => {
+            const summaryText = String(it.summary).trim();
+            const validBlanks = it.blanks
               .filter((b) => b && b.marker && b.answer)
               .map((b) => ({
                 marker: String(b.marker).toUpperCase().trim(),
@@ -120,15 +150,12 @@ ${cCount}개 만드세요. 개수가 0인 유형은 빈 배열 []로 응답하�
                 wordBank: Array.isArray(b.wordBank)
                   ? b.wordBank.map((w) => String(w).trim()).filter(Boolean)
                   : [],
-              })),
-          }))
+              }))
+              .filter((b) => new RegExp(`\\(${escapeRegExp(b.marker)}\\)`).test(summaryText));
+            return { passage: String(it.passage).trim(), summary: summaryText, blanks: validBlanks };
+          })
           .filter((it) => it.blanks.length > 0)
       : [];
-
-    // findword: targetWord가 실제로 passage에 2번 이상 등장하는지 서버에서 검증
-    function escapeRegExp(s) {
-      return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    }
     const findword = Array.isArray(parsed.findword)
       ? parsed.findword
           .filter((it) => it && it.passage && it.targetWord)

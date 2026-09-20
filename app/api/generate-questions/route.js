@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { callAI } from "@/lib/aiClient";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 
+export const maxDuration = 60;
+
 export async function POST(request) {
   try {
     const { bodyText, translationCount, orderCount, blankCount } = await request.json();
@@ -61,7 +63,7 @@ translation은 정확히 ${tCount}개, order는 정확히 ${oCount}개, blank는
 
     const totalCount = tCount + oCount + bCount;
     const rawText = await callAI(systemPrompt, userPrompt, {
-      maxTokens: Math.min(6000, totalCount * 220 + 400),
+      maxTokens: Math.min(8000, totalCount * 280 + 500),
     });
 
     const cleaned = rawText.replace(/```json|```/g, "").trim();
