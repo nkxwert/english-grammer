@@ -3,55 +3,18 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { onAuthStateChanged } from "firebase/auth";
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  query,
-  where,
-} from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import Link from "next/link";
 import { auth, db } from "@/lib/firebase";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 import { normalizeLesson } from "@/lib/normalizeLesson";
-
-function studentKeyOf(s) {
-  return `${s.studentNumber || ""}__${s.studentName || ""}`;
-}
-
-function formatDateHeading(ts) {
-  const d = ts?.toDate?.();
-  if (!d) return "날짜 미상";
-  return d.toLocaleDateString("ko-KR", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    weekday: "short",
-  });
-}
-
-function formatTime(ts) {
-  const d = ts?.toDate?.();
-  if (!d) return "";
-  return d.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
-}
-
-// submissions가 이미 최신순으로 정렬되어 있다는 전제 하에, 같은 날짜가 연속으로
-// 나올 때만 묶으면 날짜별 그룹이 자연스럽게 만들어집니다.
-function buildDateGroups(subs) {
-  const groups = [];
-  subs.forEach((s) => {
-    const key = formatDateHeading(s.submittedAt);
-    const last = groups[groups.length - 1];
-    if (last && last.key === key) {
-      last.items.push(s);
-    } else {
-      groups.push({ key, items: [s] });
-    }
-  });
-  return groups;
-}
+import { lookupQuestion } from "@/lib/lookupQuestion";
+import {
+  studentKeyOf,
+  buildDateGroups,
+  buildStudentSummaries,
+  formatTime,
+} from "@/lib/submissionHelpers";
 
 export default function LessonSubmissions() {
   const { id } = useParams();
@@ -84,9 +47,6 @@ export default function LessonSubmissions() {
       const lessonSnap = await getDoc(doc(db, "lessons", id));
       setLesson(lessonSnap.exists() ? normalizeLesson(lessonSnap.id, lessonSnap.data()) : null);
 
-      // where + 다른 필드 orderBy 조합은 Firestore 복합 인덱스가 필요해서,
-      // 인덱스가 없으면 이 요청이 계속 실패했습니다(그래서 로딩이 안 끝났음).
-      // orderBy 없이 가져온 뒤 여기서 정렬하면 인덱스 없이도 동작합니다.
       const q = query(collection(db, "submissions"), where("lessonId", "==", id));
       const snap = await getDocs(q);
       const subs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -124,62 +84,7 @@ export default function LessonSubmissions() {
     );
   }
 
-  function lookupQuestion(gpId) {
-    const gp = lesson.grammarPoints?.find((g) => g.id === gpId);
-    if (gp) return { label: gp.korean, category: gp.grammarCategory || "-" };
-
-    const bq = lesson.blankQuestions?.find((q) => q.id === gpId);
-    if (bq) {
-      const label = bq.parts
-        .map((p) => (p.type === "text" ? p.value : "____"))
-        .join(" ");
-      return { label, category: "단어 넣기" };
-    }
-
-    // 요약문/찾아쓰기는 grammarPointId가 "질문id:빈칸id" 형태로 저장됩니다.
-    if (gpId.includes(":")) {
-      const [qId, blankId] = gpId.split(":");
-      const sq = lesson.summaryQuestions?.find((q) => q.id === qId);
-      if (sq) {
-        const blank = sq.parts.find((p) => p.id === blankId);
-        return { label: `요약문 (${blank?.marker ?? "?"})`, category: "요약문 빈칸" };
-      }
-      const fq = lesson.findWordQuestions?.find((q) => q.id === qId);
-      if (fq) {
-        const label = fq.parts.map((p) => (p.type === "text" ? p.value : "____")).join(" ");
-        return { label, category: "본문에서 찾아 쓰기" };
-      }
-    }
-
-    const cq = lesson.conditionQuestions?.find((q) => q.id === gpId);
-    if (cq) return { label: cq.korean, category: "조건부 영작" };
-
-    const oq = lesson.orderQuestions?.find((q) => q.id === gpId);
-    if (oq) return { label: oq.words.map((w) => w.answer ?? w).join(" "), category: "순서 맞추기" };
-
-    return { label: gpId, category: "-" };
-  }
-
-  // 학생별 요약 (학번+이름 기준으로 묶어서 건수/정답수 집계)
-  const studentMap = new Map();
-  submissions.forEach((s) => {
-    const key = studentKeyOf(s);
-    if (!studentMap.has(key)) {
-      studentMap.set(key, {
-        key,
-        studentNumber: s.studentNumber || "",
-        studentName: s.studentName || "(이름 없음)",
-        count: 0,
-        correctCount: 0,
-      });
-    }
-    const entry = studentMap.get(key);
-    entry.count += 1;
-    if (s.aiFeedback?.isCorrect) entry.correctCount += 1;
-  });
-  const students = Array.from(studentMap.values()).sort((a, b) =>
-    a.studentNumber.localeCompare(b.studentNumber, "ko")
-  );
+  const students = buildStudentSummaries(submissions);
 
   const searchLower = studentSearch.trim().toLowerCase();
   const filteredStudents = searchLower
@@ -196,7 +101,7 @@ export default function LessonSubmissions() {
     : [];
 
   function renderSubmissionCard(s) {
-    const q = lookupQuestion(s.grammarPointId);
+    const q = lookupQuestion(lesson, s.grammarPointId);
     return (
       <div key={s.id} className="card">
         <div
@@ -250,8 +155,11 @@ export default function LessonSubmissions() {
       <p className="copy-link" style={{ marginBottom: 8 }}>
         학생 공유 링크: {origin}/lesson/{lesson.id}
       </p>
-      <p style={{ marginBottom: 24 }}>
+      <p style={{ marginBottom: 8 }}>
         <Link href={`/admin/lessons/${lesson.id}/edit`}>이 수업 수정하기</Link>
+      </p>
+      <p style={{ marginBottom: 24 }}>
+        <Link href="/admin/submissions">여러 수업 제출 현황 한번에 보기 →</Link>
       </p>
 
       {loadError && <p className="error-text">{loadError}</p>}

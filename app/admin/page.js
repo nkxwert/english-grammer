@@ -380,6 +380,9 @@ export default function AdminDashboard() {
 
       <div className="section">
         <h1>수업 목록</h1>
+        <p style={{ marginBottom: 12 }}>
+          <Link href="/admin/submissions">여러 수업 제출 현황 한번에 보기 →</Link>
+        </p>
         {lessonsError && <p className="error-text">{lessonsError}</p>}
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
           <button
