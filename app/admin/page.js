@@ -1,25 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { onAuthStateChanged, signOut } from "firebase/auth";
 import {
-  addDoc,
   collection,
   deleteDoc,
   doc,
-  getDoc,
   getDocs,
   orderBy,
   query,
-  serverTimestamp,
-  setDoc,
   updateDoc,
   where,
 } from "firebase/firestore";
 import Link from "next/link";
-import { auth, db } from "@/lib/firebase";
-import LessonForm from "@/components/LessonForm";
+import { db } from "@/lib/firebase";
+import { useAdminAuth } from "@/lib/useAdminAuth";
+import AdminTopbar from "@/components/AdminTopbar";
 
 // 정렬 우선순위: 숨긴 수업은 맨 아래 → 관리자가 지정한 순서(order) → 최신순(생성일)
 // order가 없는 수업은 무한대로 취급해서 순서 지정된 수업들보다 뒤로 밀립니다.
@@ -38,45 +33,19 @@ function sortLessons(a, b) {
 }
 
 export default function AdminDashboard() {
-  const router = useRouter();
-  const [user, setUser] = useState(undefined); // undefined = 확인 중
+  const user = useAdminAuth();
   const [lessons, setLessons] = useState([]);
   const [loadingLessons, setLoadingLessons] = useState(true);
   const [lessonsError, setLessonsError] = useState("");
-
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState("");
-  const [newLessonId, setNewLessonId] = useState(null);
-  const [formResetKey, setFormResetKey] = useState(0);
-
-  const [aiSettings, setAiSettings] = useState(null); // null = 로딩 중
-  const [savingAiSettings, setSavingAiSettings] = useState(false);
-  const [aiSettingsError, setAiSettingsError] = useState("");
   const [lessonTab, setLessonTab] = useState("general");
   const [draggingId, setDraggingId] = useState(null);
   const [dragOrderIds, setDragOrderIds] = useState(null); // 드래그 중에만 사용하는 임시 순서
   const dragOrderRef = useRef(null);
   const rowRefs = useRef({});
 
-  // 로그아웃 버튼으로 스스로 로그아웃한 경우엔 홈으로, 세션 만료 등 다른 이유로
-  // 로그인이 풀린 경우엔 그대로 로그인 화면으로 보내기 위한 구분용 플래그.
-  const loggingOutRef = useRef(false);
-
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setUser(u);
-      if (!u) {
-        router.push(loggingOutRef.current ? "/" : "/admin/login");
-        loggingOutRef.current = false;
-      }
-    });
-    return unsub;
-  }, [router]);
-
   useEffect(() => {
     if (!user) return;
     loadLessons();
-    loadAiSettings();
   }, [user]);
 
   async function loadLessons() {
@@ -93,90 +62,6 @@ export default function AdminDashboard() {
       setLessonsError("수업 목록을 불러오지 못했습니다: " + err.message);
     } finally {
       setLoadingLessons(false);
-    }
-  }
-
-  async function loadAiSettings() {
-    try {
-      const snap = await getDoc(doc(db, "settings", "ai"));
-      setAiSettings(snap.exists() ? snap.data() : { enableThinking: false, provider: null });
-    } catch (err) {
-      console.error(err);
-      setAiSettings({ enableThinking: false, provider: null });
-    }
-  }
-
-  async function toggleThinking() {
-    const next = { ...aiSettings, enableThinking: !aiSettings.enableThinking };
-    setAiSettings(next);
-    setSavingAiSettings(true);
-    setAiSettingsError("");
-    try {
-      await setDoc(doc(db, "settings", "ai"), next, { merge: true });
-    } catch (err) {
-      console.error(err);
-      setAiSettings((prev) => ({ ...prev, enableThinking: !next.enableThinking }));
-      setAiSettingsError(
-        "저장하지 못했습니다 (되돌려짐): " + err.message + " — Firestore 규칙에 settings 컬렉션이 등록되어 있는지 확인해주세요."
-      );
-    } finally {
-      setSavingAiSettings(false);
-    }
-  }
-
-  async function updateProvider(value) {
-    const prevProvider = aiSettings.provider;
-    const next = { ...aiSettings, provider: value || null };
-    setAiSettings(next);
-    setSavingAiSettings(true);
-    setAiSettingsError("");
-    try {
-      await setDoc(doc(db, "settings", "ai"), next, { merge: true });
-    } catch (err) {
-      console.error(err);
-      setAiSettings((prev) => ({ ...prev, provider: prevProvider }));
-      setAiSettingsError(
-        "저장하지 못했습니다 (되돌려짐): " + err.message + " — Firestore 규칙에 settings 컬렉션이 등록되어 있는지 확인해주세요."
-      );
-    } finally {
-      setSavingAiSettings(false);
-    }
-  }
-
-  async function updateGradingMode(value) {
-    const prevMode = aiSettings.gradingMode;
-    const next = { ...aiSettings, gradingMode: value };
-    setAiSettings(next);
-    setSavingAiSettings(true);
-    setAiSettingsError("");
-    try {
-      await setDoc(doc(db, "settings", "ai"), next, { merge: true });
-    } catch (err) {
-      console.error(err);
-      setAiSettings((prev) => ({ ...prev, gradingMode: prevMode }));
-      setAiSettingsError(
-        "저장하지 못했습니다 (되돌려짐): " + err.message + " — Firestore 규칙에 settings 컬렉션이 등록되어 있는지 확인해주세요."
-      );
-    } finally {
-      setSavingAiSettings(false);
-    }
-  }
-
-  async function handleCreateLesson(data) {
-    setSaveError("");
-    setSaving(true);
-    try {
-      const docRef = await addDoc(collection(db, "lessons"), {
-        ...data,
-        createdAt: serverTimestamp(),
-      });
-      setNewLessonId(docRef.id);
-      setFormResetKey((k) => k + 1); // LessonForm을 다시 마운트해서 입력값 초기화
-      loadLessons();
-    } catch (err) {
-      setSaveError("저장 중 오류가 발생했습니다: " + err.message);
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -277,11 +162,6 @@ export default function AdminDashboard() {
     window.addEventListener("pointercancel", onUp);
   }
 
-  async function handleLogout() {
-    loggingOutRef.current = true;
-    await signOut(auth);
-  }
-
   if (user === undefined) {
     return (
       <div className="page">
@@ -290,99 +170,12 @@ export default function AdminDashboard() {
     );
   }
 
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-
   return (
     <div className="page">
-      <div className="topbar">
-        <div className="brand">영작 연습장 · 관리자</div>
-        <div className="actions">
-          <button onClick={handleLogout}>로그아웃</button>
-        </div>
-      </div>
-
-      {newLessonId && (
-        <div className="card" style={{ marginBottom: 24, borderColor: "var(--good)" }}>
-          <p style={{ marginBottom: 8 }}>수업이 생성되었습니다. 학생에게 아래 링크를 공유하세요.</p>
-          <p className="copy-link">{origin}/lesson/{newLessonId}</p>
-        </div>
-      )}
-
-      {aiSettings && (
-        <div className="section">
-          <h1>AI 설정</h1>
-          <div className="card">
-            {aiSettingsError && <p className="error-text" style={{ marginBottom: 12 }}>{aiSettingsError}</p>}
-            <label htmlFor="providerSelect">AI 제공자</label>
-            <select
-              id="providerSelect"
-              value={aiSettings.provider || ""}
-              onChange={(e) => updateProvider(e.target.value)}
-              disabled={savingAiSettings}
-            >
-              <option value="">Vercel 환경변수 기본값 사용 (AI_PROVIDER)</option>
-              <option value="anthropic">Claude (Anthropic)</option>
-              <option value="gemini">Gemini</option>
-            </select>
-            <p className="muted" style={{ marginTop: 8, marginBottom: 16 }}>
-              여기서 고르면 Vercel의 AI_PROVIDER 환경변수보다 우선 적용되고,
-              재배포 없이 바로 반영됩니다. "환경변수 기본값 사용"을 선택하면
-              다시 AI_PROVIDER 값을 따릅니다.
-            </p>
-
-            <label htmlFor="gradingModeSelect">영작 채점 방식</label>
-            <select
-              id="gradingModeSelect"
-              value={aiSettings.gradingMode || "strict"}
-              onChange={(e) => updateGradingMode(e.target.value)}
-              disabled={savingAiSettings}
-            >
-              <option value="strict">엄격하게 (기존 방식 - 문장 전체 문법 확인)</option>
-              <option value="lenient">관대하게 (뜻과 목표 문법만 맞으면 정답 처리)</option>
-            </select>
-            <p className="muted" style={{ marginTop: 8, marginBottom: 16 }}>
-              "관대하게"를 고르면, 목표 문법을 올바르게 쓰고 뜻이 통하면 그 외
-              사소한 실수(전치사, 관사, 철자 등)가 있어도 정답으로 인정합니다.
-              "엄격하게"는 지금까지처럼 문장 전체의 문법도 함께 확인해서 채점합니다.
-              이 설정도 재배포 없이 바로 적용됩니다.
-            </p>
-
-            <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={!!aiSettings.enableThinking}
-                onChange={toggleThinking}
-                disabled={savingAiSettings}
-                style={{ width: "auto" }}
-              />
-              Gemini 생각(thinking) 기능 사용
-            </label>
-            <p className="muted" style={{ marginTop: 8 }}>
-              꺼두면(기본값) Gemini가 채점/문장 생성 전 내부 사고에 토큰을 쓰지 않고
-              바로 답을 냅니다. 켜면 채점 품질이 조금 더 좋아질 수 있지만 토큰(비용)도
-              더 들고, 토큰이 부족하면 응답이 잘릴 수 있습니다. Claude를 쓰는
-              경우엔 이 설정과 무관합니다. 저장은 즉시 반영되며 재배포가 필요 없습니다.
-            </p>
-          </div>
-        </div>
-      )}
-
-      <div className="section">
-        <h1>새 수업 만들기</h1>
-        <LessonForm
-          key={formResetKey}
-          onSave={handleCreateLesson}
-          saving={saving}
-          saveError={saveError}
-          saveLabel="수업 저장"
-        />
-      </div>
+      <AdminTopbar />
 
       <div className="section">
         <h1>수업 목록</h1>
-        <p style={{ marginBottom: 12 }}>
-          <Link href="/admin/submissions">여러 수업 제출 현황 한번에 보기 →</Link>
-        </p>
         {lessonsError && <p className="error-text">{lessonsError}</p>}
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
           <button
@@ -461,9 +254,6 @@ export default function AdminDashboard() {
                       </div>
                     </div>
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      <Link href={`/admin/lessons/${l.id}`} className="btn btn-outline">
-                        제출 현황
-                      </Link>
                       <Link href={`/admin/lessons/${l.id}/edit`} className="btn btn-outline">
                         수정
                       </Link>

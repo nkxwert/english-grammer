@@ -1,45 +1,43 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
-import { onAuthStateChanged } from "firebase/auth";
+import { useParams } from "next/navigation";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
 import Link from "next/link";
-import { auth, db } from "@/lib/firebase";
+import { db } from "@/lib/firebase";
+import { useAdminAuth } from "@/lib/useAdminAuth";
+import AdminTopbar from "@/components/AdminTopbar";
+import NotFoundDisplay from "@/components/NotFoundDisplay";
+import { normalizeLesson } from "@/lib/normalizeLesson";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 import LessonForm, { partsToEditable, findWordPartsToEditable } from "@/components/LessonForm";
 import { orderWordsToEditable } from "@/components/OrderQuestionEditor";
 import { summaryPartsToEditable } from "@/components/SummaryQuestionEditor";
-import NotFoundDisplay from "@/components/NotFoundDisplay";
-import { normalizeLesson } from "@/lib/normalizeLesson";
 
 export default function EditLesson() {
   const { id } = useParams();
-  const router = useRouter();
-  const [user, setUser] = useState(undefined);
-  const [lesson, setLesson] = useState(undefined); // undefined = 로딩중, null = 없음
+  const user = useAdminAuth();
+
+  const [lesson, setLesson] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setUser(u);
-      if (!u) router.push("/admin/login");
-    });
-    return unsub;
-  }, [router]);
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     if (!user || !id) return;
     (async () => {
+      setLoading(true);
+      setLoadError("");
       try {
         const snap = await getDoc(doc(db, "lessons", id));
         setLesson(snap.exists() ? normalizeLesson(snap.id, snap.data()) : null);
       } catch (err) {
         console.error(err);
         setLoadError("수업을 불러오지 못했습니다: " + err.message);
-        setLesson(null);
+      } finally {
+        setLoading(false);
       }
     })();
   }, [user, id]);
@@ -47,9 +45,10 @@ export default function EditLesson() {
   async function handleSave(data) {
     setSaveError("");
     setSaving(true);
+    setSaved(false);
     try {
       await updateDoc(doc(db, "lessons", id), data);
-      router.push("/admin");
+      setSaved(true);
     } catch (err) {
       setSaveError("저장 중 오류가 발생했습니다: " + err.message);
     } finally {
@@ -57,7 +56,7 @@ export default function EditLesson() {
     }
   }
 
-  if (user === undefined || lesson === undefined) {
+  if (user === undefined || loading) {
     return (
       <div className="page">
         <p className="muted">불러오는 중...</p>
@@ -68,9 +67,7 @@ export default function EditLesson() {
   if (!lesson) {
     return (
       <div className="page">
-        <div className="topbar">
-          <div className="brand">영작 연습장 · 관리자</div>
-        </div>
+        <AdminTopbar />
         {loadError && <p className="error-text">{loadError}</p>}
         <NotFoundDisplay reason="이 수업은 존재하지 않아요." />
         <div style={{ textAlign: "center" }}>
@@ -81,6 +78,7 @@ export default function EditLesson() {
   }
 
   const knownCategories = GRAMMAR_CATEGORIES.filter((c) => c !== OTHER_CATEGORY);
+
   const initialPoints = (lesson.grammarPoints || []).map((p) => {
     const isKnown = knownCategories.includes(p.grammarCategory);
     return {
@@ -94,26 +92,22 @@ export default function EditLesson() {
   });
 
   const initialBlankQuestions = (lesson.blankQuestions || []).map((q) => {
-    const { sentence, tokens } = partsToEditable(q.parts || []);
+    const { sentence, tokens } = partsToEditable(q.parts);
     return { id: q.id || crypto.randomUUID(), sentence, tokens };
   });
 
   const initialOrderQuestions = (lesson.orderQuestions || []).map((q) => {
-    // 구버전 데이터는 words가 문자열 배열이었어서, 객체 배열로 보정합니다.
-    const words = (q.words || []).map((w) =>
-      typeof w === "string" ? { answer: w, boxWord: w } : w
-    );
-    const { sentence, tokens } = orderWordsToEditable(words);
+    const { sentence, tokens } = orderWordsToEditable(q.words);
     return { id: q.id || crypto.randomUUID(), sentence, tokens };
   });
 
   const initialSummaryQuestions = (lesson.summaryQuestions || []).map((q) => {
-    const { passage, summaryTemplate, blanksMeta } = summaryPartsToEditable(q.passage, q.parts || []);
+    const { passage, summaryTemplate, blanksMeta } = summaryPartsToEditable(q.passage, q.parts);
     return { id: q.id || crypto.randomUUID(), passage, summaryTemplate, blanksMeta };
   });
 
   const initialFindWordQuestions = (lesson.findWordQuestions || []).map((q) => {
-    const { passage, tokens } = findWordPartsToEditable(q.parts || []);
+    const { passage, tokens } = findWordPartsToEditable(q.parts);
     return { id: q.id || crypto.randomUUID(), passage, tokens };
   });
 
@@ -138,14 +132,16 @@ export default function EditLesson() {
 
   return (
     <div className="page">
-      <div className="topbar">
-        <div className="brand">영작 연습장 · 관리자</div>
-        <div className="actions">
-          <Link href="/admin">← 목록으로</Link>
-        </div>
-      </div>
+      <AdminTopbar />
 
-      <h1>수업 수정</h1>
+      <h1 style={{ marginBottom: 20 }}>수업 수정</h1>
+
+      {saved && (
+        <div className="card" style={{ marginBottom: 20, borderColor: "var(--good)" }}>
+          저장되었습니다.
+        </div>
+      )}
+
       <LessonForm
         initialCategory={lesson.category || "general"}
         initialTitle={lesson.title}
