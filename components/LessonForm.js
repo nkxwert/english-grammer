@@ -39,6 +39,8 @@ const makeEmptyOrderQuestion = () => ({ id: crypto.randomUUID(), sentence: "", t
 const makeEmptySummaryQuestion = () => ({
   id: crypto.randomUUID(),
   passage: "",
+  passage2: "",
+  layout: "paragraph",
   summaryTemplate: "",
   blanksMeta: {},
 });
@@ -502,6 +504,10 @@ export default function LessonForm({
       }
 
       if (sCount > 0 && asArray(data.summary).length > 0) {
+        const numOrEmpty = (v) => {
+          const n = Math.round(Number(v));
+          return Number.isFinite(n) && n > 0 ? n : "";
+        };
         const items = asArray(data.summary)
           .map((it) => {
             if (!it || typeof it !== "object") return null;
@@ -514,6 +520,12 @@ export default function LessonForm({
                 answer: asString(b.answer),
                 conditions: asStringArray(b.conditions),
                 wordBank: asStringArray(b.wordBank),
+                wordBankRequireAll: b.wordBankRequireAll === true,
+                korean: asString(b.korean),
+                minWords: numOrEmpty(b.minWords),
+                maxWords: numOrEmpty(b.maxWords),
+                startsWith: asString(b.startsWith),
+                answerLine: b.answerLine === true,
               }))
               // AI가 blanks 데이터는 만들어놓고 summary 텍스트에는 (A) 표시를
               // 안 넣는 경우가 있어서, 텍스트에 실제로 등장하는 marker만 인정합니다.
@@ -522,12 +534,14 @@ export default function LessonForm({
             return {
               id: crypto.randomUUID(),
               passage: asString(it.passage),
+              passage2: "",
+              layout: it.layout === "table" ? "table" : "paragraph",
               summaryTemplate,
               blanksMeta: Object.fromEntries(
-                blanks.map((b) => [
-                  b.marker,
-                  { answer: b.answer, conditions: b.conditions, wordBank: b.wordBank },
-                ])
+                blanks.map((b) => {
+                  const { marker, ...meta } = b;
+                  return [marker, meta];
+                })
               ),
             };
           })
@@ -597,6 +611,8 @@ export default function LessonForm({
         .map((q, i) => ({
           id: `sq${i}`,
           passage: q.passage.trim(),
+          passage2: (q.passage2 || "").trim(),
+          layout: q.layout === "table" ? "table" : "paragraph",
           parts: buildSummaryParts(q.summaryTemplate, q.blanksMeta),
         }));
 
@@ -1009,9 +1025,13 @@ export default function LessonForm({
             <SummaryQuestionEditor
               key={q.id}
               passage={q.passage}
+              passage2={q.passage2 || ""}
+              layout={q.layout || "paragraph"}
               summaryTemplate={q.summaryTemplate}
               blanksMeta={q.blanksMeta}
               onChangePassage={(v) => updateSummaryField(q.id, "passage", v)}
+              onChangePassage2={(v) => updateSummaryField(q.id, "passage2", v)}
+              onChangeLayout={(v) => updateSummaryField(q.id, "layout", v)}
               onChangeSummaryTemplate={(v) => updateSummaryField(q.id, "summaryTemplate", v)}
               onChangeBlanksMeta={(v) => updateSummaryField(q.id, "blanksMeta", v)}
               onRemove={() => removeSummaryQuestion(q.id)}

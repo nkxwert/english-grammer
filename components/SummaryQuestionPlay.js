@@ -2,52 +2,86 @@
 
 import WordBox from "@/components/WordBox";
 import ConditionBox from "@/components/ConditionBox";
+import SummaryTemplateView from "@/components/SummaryTemplateView";
+import { buildRuleLines } from "@/lib/blankRules";
 
 export default function SummaryQuestionPlay({ question, value, onChange, disabled, result }) {
-  const blanks = question.parts.filter((p) => p.type === "blank");
-  const hasAnyConditions = blanks.some((b) => b.conditions.length > 0);
-  const combinedConditions = blanks.flatMap((b) =>
-    b.conditions.map((c) => (blanks.length > 1 ? `(${b.marker}) ${c}` : c))
+  const parts = question.parts || [];
+  const blanks = parts.filter((p) => p.type === "blank");
+  const isTable = question.layout === "table";
+  const answers = value || {};
+  // 우리말 영작형/긴 답안형 빈칸은 본문에는 표시만 하고, 답은 아래 별도 줄에 씁니다.
+  const separateBlanks = blanks.filter((b) => b.answerLine || b.korean);
+
+  const manualLines = blanks.flatMap((b) =>
+    (b.conditions || []).map((c) => (blanks.length > 1 ? `(${b.marker}) ${c}` : c))
   );
+  const combinedConditions = [...manualLines, ...buildRuleLines(blanks)];
+
+  const borderFor = (blankId) =>
+    result?.perBlank?.[blankId]
+      ? result.perBlank[blankId].isCorrect
+        ? "var(--good)"
+        : "var(--bad)"
+      : "var(--line)";
+
+  function renderBlank(part) {
+    if (part.korean) {
+      return (
+        <u>
+          ({part.marker}) {part.korean}
+        </u>
+      );
+    }
+    if (part.answerLine) {
+      return <span style={{ whiteSpace: "nowrap" }}>_____ ({part.marker}) _____</span>;
+    }
+    return (
+      <input
+        type="text"
+        value={answers[part.id] || ""}
+        onChange={(e) => onChange(part.id, e.target.value)}
+        disabled={disabled}
+        style={{
+          width: Math.max(90, String(part.answer || "").length * 10 + 30),
+          maxWidth: "100%",
+          display: "inline-block",
+          textAlign: "center",
+          margin: "0 4px",
+          borderColor: borderFor(part.id),
+        }}
+      />
+    );
+  }
 
   return (
     <div>
-      <p className="muted" style={{ marginBottom: 4 }}>글 전문</p>
-      <div className="card" style={{ whiteSpace: "pre-wrap", marginBottom: 12, background: "var(--paper)" }}>
-        {question.passage}
-      </div>
+      {question.passage2 ? (
+        <>
+          <p className="muted" style={{ marginBottom: 4 }}>&lt;가&gt;</p>
+          <div className="card" style={{ whiteSpace: "pre-wrap", marginBottom: 12, background: "var(--paper)" }}>
+            {question.passage}
+          </div>
+          <p className="muted" style={{ marginBottom: 4 }}>&lt;나&gt;</p>
+          <div className="card" style={{ whiteSpace: "pre-wrap", marginBottom: 12, background: "var(--paper)" }}>
+            {question.passage2}
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="muted" style={{ marginBottom: 4 }}>글 전문</p>
+          <div className="card" style={{ whiteSpace: "pre-wrap", marginBottom: 12, background: "var(--paper)" }}>
+            {question.passage}
+          </div>
+        </>
+      )}
 
-      <p className="muted" style={{ marginBottom: 4 }}>요약문</p>
+      <p className="muted" style={{ marginBottom: 4 }}>{isTable ? "표" : "요약문"}</p>
       <div className="card" style={{ marginBottom: 12, background: "var(--paper)" }}>
-        <p style={{ lineHeight: 2.4, margin: 0 }}>
-          {question.parts.map((part, i) =>
-            part.type === "text" ? (
-              <span key={i}>{part.value}</span>
-            ) : (
-              <input
-                key={part.id}
-                type="text"
-                value={(value && value[part.id]) || ""}
-                onChange={(e) => onChange(part.id, e.target.value)}
-                disabled={disabled}
-                style={{
-                  width: Math.max(90, part.answer.length * 10 + 30),
-                  display: "inline-block",
-                  textAlign: "center",
-                  margin: "0 4px",
-                  borderColor: result?.perBlank?.[part.id]
-                    ? result.perBlank[part.id].isCorrect
-                      ? "var(--good)"
-                      : "var(--bad)"
-                    : "var(--line)",
-                }}
-              />
-            )
-          )}
-        </p>
+        <SummaryTemplateView parts={parts} layout={question.layout} renderBlank={renderBlank} />
       </div>
 
-      {hasAnyConditions && <ConditionBox conditions={combinedConditions} />}
+      {combinedConditions.length > 0 && <ConditionBox conditions={combinedConditions} />}
 
       {blanks.map(
         (b) =>
@@ -55,6 +89,20 @@ export default function SummaryQuestionPlay({ question, value, onChange, disable
             <WordBox key={b.id} words={b.wordBank} label={blanks.length > 1 ? `보기 (${b.marker})` : "보기"} />
           )
       )}
+
+      {separateBlanks.map((b) => (
+        <div key={b.id} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 8 }}>
+          <span style={{ fontWeight: 500, flexShrink: 0 }}>({b.marker})</span>
+          <input
+            type="text"
+            value={answers[b.id] || ""}
+            onChange={(e) => onChange(b.id, e.target.value)}
+            disabled={disabled}
+            placeholder="영어로 작성하세요"
+            style={{ flex: 1, borderColor: borderFor(b.id) }}
+          />
+        </div>
+      ))}
 
       {blanks.map((b) => {
         const r = result?.perBlank?.[b.id];

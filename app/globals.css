@@ -318,3 +318,31 @@ th {
   font-size: 16px;
 }
 
+
+/* 논술형 표 정리형 문제 - 시험지처럼 테두리 있는 표 */
+.exam-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 2.2;
+}
+
+.exam-table td {
+  border: 1px solid var(--ink);
+  padding: 8px 12px;
+  vertical-align: top;
+}
+
+.exam-table .exam-table-label {
+  width: 26%;
+  min-width: 72px;
+  text-align: center;
+  font-weight: 500;
+  background: #ececE6;
+}
+
+.exam-table .exam-table-title {
+  text-align: center;
+  font-weight: 500;
+  background: #ececE6;
+}

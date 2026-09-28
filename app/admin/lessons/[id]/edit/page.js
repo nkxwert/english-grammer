@@ -103,7 +103,14 @@ export default function EditLesson() {
 
   const initialSummaryQuestions = (lesson.summaryQuestions || []).map((q) => {
     const { passage, summaryTemplate, blanksMeta } = summaryPartsToEditable(q.passage, q.parts);
-    return { id: q.id || crypto.randomUUID(), passage, summaryTemplate, blanksMeta };
+    return {
+      id: q.id || crypto.randomUUID(),
+      passage,
+      passage2: q.passage2 || "",
+      layout: q.layout === "table" ? "table" : "paragraph",
+      summaryTemplate,
+      blanksMeta,
+    };
   });
 
   const initialFindWordQuestions = (lesson.findWordQuestions || []).map((q) => {

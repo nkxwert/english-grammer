@@ -59,11 +59,30 @@ export async function POST(request) {
    그리고 "blanks" 배열에 적은 marker(예: "A")는 "summary" 텍스트 안에 실제로
    "(A)" 형태로 등장해야 합니다. blanks에는 있는데 텍스트에는 없는 marker를
    만들지 마세요.
-   각 항목: { "passage": "사용한 지문 전문 그대로", "summary": "요약문 또는 대화문
-   (빈칸은 반드시 (A)(B)(C)로 표시, 밑줄 금지)", "blanks": [ { "marker": "A",
-   "answer": "그 빈칸의 모범 답안", "conditions": ["조건1", "조건2"],
-   "wordBank": ["필요한 경우만: 배열할 단어/어구들"] } ] }
-   빈칸 개수는 문제당 1~3개.
+   각 항목: { "passage": "사용한 지문 전문 그대로", "layout": "paragraph" 또는 "table",
+   "summary": "요약문/대화문/표 내용 (빈칸은 반드시 (A)(B)(C)로 표시, 밑줄 금지)",
+   "blanks": [ { "marker": "A", "answer": "그 빈칸의 모범 답안", "conditions": ["조건1"],
+   "wordBank": ["필요한 경우만"], "wordBankRequireAll": true/false,
+   "minWords": 숫자, "maxWords": 숫자, "startsWith": "첫 단어", "korean": "우리말",
+   "answerLine": true/false } ] }
+   빈칸 개수는 문제당 1~6개. 아래 선택 필드는 필요할 때만 넣으세요.
+
+   실제 내신 논술형에 자주 나오는 변형 (요약문 문제가 여러 개면 문단형만 반복하지
+   말고 아래 형태도 섞어서 만드세요):
+   - 표 정리형: layout을 "table"로 하고, summary를 줄마다 "항목명 | 내용" 형식으로
+     쓰세요. '|' 없이 쓴 첫 줄은 표 제목이 됩니다. 같은 칸 안에서 줄을 바꾸려면
+     다음 줄을 ">"로 시작하세요. 빈칸 (A)(B)는 내용 칸 안에 넣으세요.
+     예: "Banksy's New Work\\n장소 | Port Talbot\\n제작 동기 | at the request of a resident\\n묘사 | It depicts a child whose (A) is open to snowflakes."
+   - 단어 수·첫 단어 조건: "1단어로", "2~3단어", "13단어 이내", "첫 단어는 they"처럼
+     딱 떨어지는 조건은 conditions 문장에 쓰지 말고 minWords/maxWords/startsWith
+     필드에 숫자·문자로만 넣으세요 (조건 박스에 자동으로 표시되고, 채점 때 프로그램이
+     정확히 검사합니다). "지문에서 찾아 쓸 것", "어형 변화 가능" 같은 나머지 조건만
+     conditions에 쓰세요.
+   - 보기 표현을 모두 쓰는 유형: wordBank에 표현들을 넣고 wordBankRequireAll을 true로
+     하면 "보기를 모두, 있는 그대로 한 번씩 써야 함"으로 검사됩니다.
+   - 밑줄 친 우리말 영작형: 지문의 한 구절을 우리말로 바꿔서 korean에 넣고,
+     summary 텍스트에는 그 자리에 (A)만 두세요. answerLine을 true로 하면 답을
+     아래 별도 줄에 쓰게 됩니다 (긴 문장일 때 사용).
 
 2. "findword" (본문에서 찾아 쓰기): 지문 하나를 골라, 그 안의 한 단어를 빈칸으로
    만들되, 그 단어와 같은 단어(형태가 달라도 됨, 예: 단수/복수, 시제)가 그 지문의
@@ -134,6 +153,10 @@ ${cCount}개 만드세요. 개수가 0인 유형은 빈 배열 []로 응답하�
     // 있는지 확인합니다. AI가 가끔 blanks 데이터는 정상으로 만들어놓고 정작
     // summary 텍스트에는 "_____" 같은 밑줄을 써서, 화면에서 빈칸으로 안 바뀌고
     // 밑줄이 그대로 노출되는 문제가 있었습니다.
+    const toLimit = (v) => {
+      const n = Math.round(Number(v));
+      return Number.isFinite(n) && n > 0 && n <= 60 ? n : null;
+    };
     const summary = Array.isArray(parsed.summary)
       ? parsed.summary
           .filter((it) => it && it.passage && it.summary && Array.isArray(it.blanks) && it.blanks.length > 0)
@@ -150,9 +173,20 @@ ${cCount}개 만드세요. 개수가 0인 유형은 빈 배열 []로 응답하�
                 wordBank: Array.isArray(b.wordBank)
                   ? b.wordBank.map((w) => String(w).trim()).filter(Boolean)
                   : [],
+                wordBankRequireAll: b.wordBankRequireAll === true,
+                minWords: toLimit(b.minWords),
+                maxWords: toLimit(b.maxWords),
+                startsWith: typeof b.startsWith === "string" ? b.startsWith.trim() : "",
+                korean: typeof b.korean === "string" ? b.korean.trim() : "",
+                answerLine: b.answerLine === true,
               }))
               .filter((b) => new RegExp(`\\(${escapeRegExp(b.marker)}\\)`).test(summaryText));
-            return { passage: String(it.passage).trim(), summary: summaryText, blanks: validBlanks };
+            return {
+              passage: String(it.passage).trim(),
+              layout: it.layout === "table" ? "table" : "paragraph",
+              summary: summaryText,
+              blanks: validBlanks,
+            };
           })
           .filter((it) => it.blanks.length > 0)
       : [];

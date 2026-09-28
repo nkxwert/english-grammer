@@ -14,6 +14,26 @@ import FindWordQuestionPlay from "@/components/FindWordQuestionPlay";
 import ConditionEssayQuestionPlay from "@/components/ConditionEssayQuestionPlay";
 import { normalizeLesson } from "@/lib/normalizeLesson";
 
+// 채점 AI가 빈칸이 들어간 문장/표 전체를 볼 수 있도록, 빈칸 자리를 (A)로 표시한 텍스트를 만듭니다.
+function buildSummaryContext(q) {
+  return (q.parts || []).map((p) => (p.type === "text" ? p.value : `(${p.marker})`)).join("");
+}
+
+// 문제 유형에 따라 시험지처럼 지시문을 다르게 보여줍니다.
+function summaryInstruction(q) {
+  const blanks = (q.parts || []).filter((p) => p.type === "blank");
+  if (blanks.some((b) => b.korean)) {
+    return "밑줄 친 우리말과 의미가 같도록 <조건>에 맞추어 각각 영작하시오.";
+  }
+  if (q.layout === "table") {
+    return "윗글의 내용 중 일부를 표로 정리하고자 한다. 빈칸에 들어갈 적절한 말을 <조건>에 맞추어 쓰시오.";
+  }
+  if (q.passage2) {
+    return "다음 두 글을 읽고 빈칸에 들어갈 적절한 말을 <조건>에 맞추어 쓰시오.";
+  }
+  return "다음 글과 요약문을 읽고 <조건>에 맞추어 작성하시오.";
+}
+
 export default function LessonPractice() {
   const { id } = useParams();
   const [lesson, setLesson] = useState(undefined); // undefined = 로딩중, null = 없음
@@ -212,10 +232,17 @@ export default function LessonPractice() {
         body: JSON.stringify({
           type: "summary",
           passage: q.passage,
+          passage2: q.passage2 || "",
+          summaryText: buildSummaryContext(q),
           marker: b.marker,
           answer: b.answer,
           conditions: b.conditions,
           wordBank: b.wordBank,
+          wordBankRequireAll: !!b.wordBankRequireAll,
+          korean: b.korean || "",
+          minWords: b.minWords || null,
+          maxWords: b.maxWords || null,
+          startsWith: b.startsWith || "",
           studentAnswer,
         }),
       });
@@ -565,7 +592,7 @@ export default function LessonPractice() {
               return (
                 <div key={q.id} className="card">
                   <p style={{ fontWeight: 500, marginBottom: 12 }}>
-                    {num}. 다음 글과 요약문을 읽고 &lt;조건&gt;에 맞추어 작성하시오.
+                    {num}. {summaryInstruction(q)}
                   </p>
                   <SummaryQuestionPlay
                     question={q}
