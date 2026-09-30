@@ -10,7 +10,7 @@ import AdminTopbar from "@/components/AdminTopbar";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 import { normalizeLesson } from "@/lib/normalizeLesson";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
-import LessonForm, { partsToEditable, findWordPartsToEditable } from "@/components/LessonForm";
+import LessonForm, { partsToEditable, findWordPartsToEditable, errorPartsToEditable } from "@/components/LessonForm";
 import { orderWordsToEditable } from "@/components/OrderQuestionEditor";
 import { summaryPartsToEditable } from "@/components/SummaryQuestionEditor";
 
@@ -101,6 +101,17 @@ export default function EditLesson() {
     return { id: q.id || crypto.randomUUID(), sentence, tokens };
   });
 
+  const initialGrammarErrorQuestions = (lesson.grammarErrorQuestions || []).map((q) => {
+    const { sentence, tokens } = errorPartsToEditable(q.parts);
+    return {
+      id: q.id || crypto.randomUUID(),
+      sentence,
+      tokens,
+      correctAnswer: q.correct || "",
+      explanation: q.explanation || "",
+    };
+  });
+
   const initialSummaryQuestions = (lesson.summaryQuestions || []).map((q) => {
     const { passage, summaryTemplate, blanksMeta } = summaryPartsToEditable(q.passage, q.parts);
     return {
@@ -156,6 +167,7 @@ export default function EditLesson() {
         initialPoints={initialPoints}
         initialBlankQuestions={initialBlankQuestions}
         initialOrderQuestions={initialOrderQuestions}
+        initialGrammarErrorQuestions={initialGrammarErrorQuestions}
         initialShowTransformHint={!!lesson.showTransformHint}
         initialSummaryQuestions={initialSummaryQuestions}
         initialFindWordQuestions={initialFindWordQuestions}

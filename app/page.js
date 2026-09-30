@@ -17,7 +17,8 @@ function questionCount(l) {
   return (
     (l.grammarPoints?.length ?? 0) +
     (l.blankQuestions?.length ?? 0) +
-    (l.orderQuestions?.length ?? 0)
+    (l.orderQuestions?.length ?? 0) +
+    (l.grammarErrorQuestions?.length ?? 0)
   );
 }
 

@@ -1,6 +1,8 @@
 "use client";
 
 import { tokenizeForBlanks } from "@/components/BlankQuestionEditor";
+import PassagePicker from "@/components/PassagePicker";
+import SavePassageButton from "@/components/SavePassageButton";
 
 export default function FindWordQuestionEditor({ passage, tokens, onChangePassage, onChangeTokens, onRemove }) {
   function handlePassageChange(value) {
@@ -24,6 +26,10 @@ export default function FindWordQuestionEditor({ passage, tokens, onChangePassag
     <div className="card" style={{ marginBottom: 12, background: "var(--paper)" }}>
       <div className="field">
         <label>본문</label>
+        <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+          <PassagePicker onSelect={(content) => handlePassageChange(content)} />
+          <SavePassageButton content={passage} />
+        </div>
         <textarea
           value={passage}
           onChange={(e) => handlePassageChange(e.target.value)}

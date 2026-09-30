@@ -2,6 +2,8 @@
 
 import ConditionsEditor from "@/components/ConditionsEditor";
 import SummaryTemplateView from "@/components/SummaryTemplateView";
+import PassagePicker from "@/components/PassagePicker";
+import SavePassageButton from "@/components/SavePassageButton";
 import { normalizeLimit } from "@/lib/blankRules";
 
 // 요약문 텍스트에서 (A) (B) (C) 같은 표시를 찾아 순서대로 빈칸 목록을 뽑아냅니다.
@@ -150,6 +152,10 @@ export default function SummaryQuestionEditor({
     <div className="card" style={{ marginBottom: 12, background: "var(--paper)" }}>
       <div className="field">
         <label>글 전문{passage2 ? " (<가>)" : ""}</label>
+        <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+          <PassagePicker onSelect={(content) => onChangePassage(content)} />
+          <SavePassageButton content={passage} />
+        </div>
         <textarea
           value={passage}
           onChange={(e) => onChangePassage(e.target.value)}
@@ -159,6 +165,10 @@ export default function SummaryQuestionEditor({
       </div>
       <div className="field">
         <label>두 번째 글 (선택 — 있으면 학생 화면에 &lt;가&gt;, &lt;나&gt;로 나눠서 보여줘요)</label>
+        <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+          <PassagePicker onSelect={(content) => onChangePassage2(content)} />
+          <SavePassageButton content={passage2} />
+        </div>
         <textarea
           value={passage2 || ""}
           onChange={(e) => onChangePassage2(e.target.value)}

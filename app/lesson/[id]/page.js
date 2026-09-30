@@ -8,6 +8,7 @@ import { db } from "@/lib/firebase";
 import LoadingOverlay from "@/components/LoadingOverlay";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 import BlankFillQuestion from "@/components/BlankFillQuestion";
+import GrammarErrorPlay from "@/components/GrammarErrorPlay";
 import OrderQuestionPlay from "@/components/OrderQuestionPlay";
 import SummaryQuestionPlay from "@/components/SummaryQuestionPlay";
 import FindWordQuestionPlay from "@/components/FindWordQuestionPlay";
@@ -73,6 +74,7 @@ export default function LessonPractice() {
   const grammarPoints = lesson?.grammarPoints || [];
   const blankQuestions = lesson?.blankQuestions || [];
   const orderQuestions = lesson?.orderQuestions || [];
+  const grammarErrorQuestions = lesson?.grammarErrorQuestions || [];
   const summaryQuestions = lesson?.summaryQuestions || [];
   const findWordQuestions = lesson?.findWordQuestions || [];
   const conditionQuestions = lesson?.conditionQuestions || [];
@@ -99,8 +101,9 @@ export default function LessonPractice() {
       return q.parts.filter((p) => p.type === "blank").every((p) => (a[p.id] || "").trim());
     });
     const oqOk = orderQuestions.every((q) => (answers[q.id] || "").trim());
-    return gpOk && bqOk && oqOk;
-  }, [lesson, answers, isEssay, grammarPoints, blankQuestions, orderQuestions, summaryQuestions, findWordQuestions, conditionQuestions]);
+    const geqOk = grammarErrorQuestions.every((q) => (answers[q.id] || "").trim());
+    return gpOk && bqOk && oqOk && geqOk;
+  }, [lesson, answers, isEssay, grammarPoints, blankQuestions, orderQuestions, grammarErrorQuestions, summaryQuestions, findWordQuestions, conditionQuestions]);
 
   const allAttempted = useMemo(() => {
     if (!lesson) return false;
@@ -121,9 +124,10 @@ export default function LessonPractice() {
     return (
       grammarPoints.every((p) => !!results[p.id]) &&
       blankQuestions.every((q) => !!results[q.id]) &&
-      orderQuestions.every((q) => !!results[q.id])
+      orderQuestions.every((q) => !!results[q.id]) &&
+      grammarErrorQuestions.every((q) => !!results[q.id])
     );
-  }, [lesson, results, isEssay, grammarPoints, blankQuestions, orderQuestions, summaryQuestions, findWordQuestions, conditionQuestions]);
+  }, [lesson, results, isEssay, grammarPoints, blankQuestions, orderQuestions, grammarErrorQuestions, summaryQuestions, findWordQuestions, conditionQuestions]);
 
   function logSubmission(fields) {
     addDoc(collection(db, "submissions"), {
@@ -209,6 +213,43 @@ export default function LessonPractice() {
       aiFeedback: { score: q.words.length ? Math.round((correctCount / q.words.length) * 10) : 0, isCorrect: correctCount === q.words.length },
     });
     setCompletedCount((c) => c + 1);
+  }
+
+  async function gradeOneGrammarError(q) {
+    const answer = (answers[q.id] || "").trim();
+    const errorPart = (q.parts || []).find((p) => p.type === "error");
+    const sentence = (q.parts || [])
+      .map((p) => (p.type === "text" ? p.value : p.wrong + (p.trailing || "")))
+      .join(" ");
+    try {
+      const res = await fetch("/api/grade-error", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sentence,
+          wrong: errorPart?.wrong || "",
+          correct: q.correct,
+          explanation: q.explanation,
+          studentAnswer: answer,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        const err = new Error(data.error || "채점 서버 오류");
+        err.status = res.status;
+        err.raw = data.raw || data.detail || JSON.stringify(data);
+        throw err;
+      }
+      setResults((prev) => ({ ...prev, [q.id]: data }));
+      logSubmission({ questionType: "grammarError", grammarPointId: q.id, studentAnswer: answer, aiFeedback: data });
+    } catch (err) {
+      setResults((prev) => ({
+        ...prev,
+        [q.id]: { error: true, message: err.message, status: err.status, raw: err.raw, timestamp: new Date().toISOString() },
+      }));
+    } finally {
+      setCompletedCount((c) => c + 1);
+    }
   }
 
   // ---- 논술형 카테고리 채점 ----
@@ -356,6 +397,7 @@ export default function LessonPractice() {
           ...grammarPoints.map((p) => () => gradeOnePoint(p)),
           ...blankQuestions.map((q) => () => gradeOneBlank(q)),
           ...orderQuestions.map((q) => () => gradeOneOrder(q)),
+          ...grammarErrorQuestions.map((q) => () => gradeOneGrammarError(q)),
         ];
 
     setGrading(true);
@@ -573,6 +615,41 @@ export default function LessonPractice() {
                   />
                 </div>
               ))}
+            </div>
+          )}
+
+          {grammarErrorQuestions.length > 0 && (
+            <div className="section">
+              <h3>어법 오류 고치기</h3>
+              {grammarErrorQuestions.map((q, idx) => {
+                const result = results[q.id];
+                return (
+                  <div key={q.id} className="card">
+                    <p className="muted" style={{ marginBottom: 8 }}>{idx + 1}번</p>
+                    <GrammarErrorPlay
+                      question={q}
+                      value={answers[q.id]}
+                      onChange={(v) => setAnswers((prev) => ({ ...prev, [q.id]: v }))}
+                      disabled={grading || !!result}
+                      result={result}
+                    />
+                    {result && result.error && (
+                      <button
+                        className="error-copy-btn"
+                        onClick={() =>
+                          copyError(
+                            (q.parts || []).map((p) => (p.type === "text" ? p.value : p.wrong)).join(" "),
+                            q.id,
+                            result
+                          )
+                        }
+                      >
+                        {copiedId === q.id ? "복사됨!" : "에러 복사하기"}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </>

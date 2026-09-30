@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 import BlankQuestionEditor, { tokenizeForBlanks } from "@/components/BlankQuestionEditor";
+import GrammarErrorEditor from "@/components/GrammarErrorEditor";
+import PassagePicker from "@/components/PassagePicker";
+import SavePassageButton from "@/components/SavePassageButton";
 import OrderQuestionEditor, { tokenizeForOrder } from "@/components/OrderQuestionEditor";
 import SummaryQuestionEditor, {
   extractMarkers,
@@ -36,6 +39,13 @@ const makeEmptyPoint = () => ({
 
 const makeEmptyBlankQuestion = () => ({ id: crypto.randomUUID(), sentence: "", tokens: [] });
 const makeEmptyOrderQuestion = () => ({ id: crypto.randomUUID(), sentence: "", tokens: [] });
+const makeEmptyGrammarErrorQuestion = () => ({
+  id: crypto.randomUUID(),
+  sentence: "",
+  tokens: [],
+  correctAnswer: "",
+  explanation: "",
+});
 const makeEmptySummaryQuestion = () => ({
   id: crypto.randomUUID(),
   passage: "",
@@ -101,6 +111,26 @@ function buildBlankParts(tokens) {
   });
 }
 
+function buildErrorParts(tokens) {
+  return tokens.map((t) =>
+    t.isBlank
+      ? { type: "error", wrong: t.core, trailing: t.trailing }
+      : { type: "text", value: t.core + t.trailing }
+  );
+}
+
+export function errorPartsToEditable(parts) {
+  const sentence = (parts || [])
+    .map((p) => (p.type === "text" ? p.value : p.wrong + (p.trailing || "")))
+    .join(" ");
+  const tokens = tokenizeForBlanks(sentence).map((t, i) => {
+    const part = (parts || [])[i];
+    if (part && part.type === "error") return { ...t, isBlank: true };
+    return t;
+  });
+  return { sentence, tokens };
+}
+
 function buildFindWordParts(tokens) {
   let blankIdx = 0;
   return tokens.map((t) => {
@@ -155,6 +185,7 @@ export default function LessonForm({
   initialPoints = null,
   initialBlankQuestions = null,
   initialOrderQuestions = null,
+  initialGrammarErrorQuestions = null,
   initialShowTransformHint = false,
   initialSummaryQuestions = null,
   initialFindWordQuestions = null,
@@ -176,11 +207,15 @@ export default function LessonForm({
   );
   const [blankQuestions, setBlankQuestions] = useState(initialBlankQuestions || []);
   const [orderQuestions, setOrderQuestions] = useState(initialOrderQuestions || []);
+  const [grammarErrorQuestions, setGrammarErrorQuestions] = useState(
+    initialGrammarErrorQuestions || []
+  );
   const [showTransformHint, setShowTransformHint] = useState(initialShowTransformHint);
 
   const [translationCount, setTranslationCount] = useState(5);
   const [orderCount, setOrderCount] = useState(3);
   const [blankCount, setBlankCount] = useState(3);
+  const [grammarErrorCount, setGrammarErrorCount] = useState(3);
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState("");
 
@@ -264,6 +299,19 @@ export default function LessonForm({
     );
   }
 
+  // ---- 어법 오류 고치기 문제 ----
+  function addGrammarErrorQuestion() {
+    setGrammarErrorQuestions((prev) => [...prev, makeEmptyGrammarErrorQuestion()]);
+  }
+  function removeGrammarErrorQuestion(id) {
+    setGrammarErrorQuestions((prev) => prev.filter((q) => q.id !== id));
+  }
+  function updateGrammarErrorQuestion(id, field, value) {
+    setGrammarErrorQuestions((prev) =>
+      prev.map((q) => (q.id === id ? { ...q, [field]: value } : q))
+    );
+  }
+
   // ---- 요약문 빈칸 문제 ----
   function addSummaryQuestion() {
     setSummaryQuestions((prev) => [...prev, makeEmptySummaryQuestion()]);
@@ -310,7 +358,8 @@ export default function LessonForm({
   const hasAnyExistingContent =
     points.some((p) => p.korean.trim() || p.modelAnswer.trim()) ||
     blankQuestions.some((q) => q.sentence.trim()) ||
-    orderQuestions.some((q) => q.sentence.trim());
+    orderQuestions.some((q) => q.sentence.trim()) ||
+    grammarErrorQuestions.some((q) => q.sentence.trim());
 
   const hasAnyEssayContent =
     summaryQuestions.some((q) => q.passage.trim() || q.summaryTemplate.trim()) ||
@@ -328,8 +377,9 @@ export default function LessonForm({
     const tCount = Number(translationCount) || 0;
     const oCount = Number(orderCount) || 0;
     const bCount = Number(blankCount) || 0;
+    const geCount = Number(grammarErrorCount) || 0;
 
-    if (tCount + oCount + bCount === 0) {
+    if (tCount + oCount + bCount + geCount === 0) {
       setGenError("최소 한 유형은 1개 이상이어야 합니다.");
       return;
     }
@@ -353,6 +403,7 @@ export default function LessonForm({
           translationCount: tCount,
           orderCount: oCount,
           blankCount: bCount,
+          grammarErrorCount: geCount,
         }),
       });
 
@@ -426,10 +477,35 @@ export default function LessonForm({
         if (items.length > 0) setBlankQuestions(items);
       }
 
+      if (geCount > 0 && asArray(data.grammarError).length > 0) {
+        const items = asArray(data.grammarError)
+          .map((it) => {
+            if (!it || typeof it !== "object") return null;
+            const sentence = asString(it.sentence);
+            const wrong = asString(it.wrong);
+            const correct = asString(it.correct);
+            if (!sentence || !wrong || !correct) return null;
+            const tokens = tokenizeForBlanks(sentence).map((t) =>
+              t.core === wrong ? { ...t, isBlank: true } : t
+            );
+            if (!tokens.some((t) => t.isBlank)) return null;
+            return {
+              id: crypto.randomUUID(),
+              sentence,
+              tokens,
+              correctAnswer: correct,
+              explanation: asString(it.explanation),
+            };
+          })
+          .filter(Boolean);
+        if (items.length > 0) setGrammarErrorQuestions(items);
+      }
+
       const requestedResults = [];
       if (tCount > 0) requestedResults.push(asArray(data.translation).length > 0);
       if (oCount > 0) requestedResults.push(asArray(data.order).length > 0);
       if (bCount > 0) requestedResults.push(asArray(data.blank).length > 0);
+      if (geCount > 0) requestedResults.push(asArray(data.grammarError).length > 0);
 
       if (requestedResults.length > 0 && !requestedResults.some(Boolean)) {
         setGenError("본문에서 문제를 뽑아내지 못했습니다. 본문을 더 길게 입력해보세요.");
@@ -648,6 +724,7 @@ export default function LessonForm({
         grammarPoints: [],
         blankQuestions: [],
         orderQuestions: [],
+        grammarErrorQuestions: [],
         showTransformHint: false,
         summaryQuestions: cleanSummaryQuestions,
         findWordQuestions: cleanFindWordQuestions,
@@ -690,6 +767,15 @@ export default function LessonForm({
         })),
       }));
 
+    const cleanGrammarErrorQuestions = grammarErrorQuestions
+      .filter((q) => q.sentence.trim() && q.tokens.some((t) => t.isBlank) && q.correctAnswer.trim())
+      .map((q, i) => ({
+        id: `geq${i}`,
+        parts: buildErrorParts(q.tokens),
+        correct: q.correctAnswer.trim(),
+        explanation: q.explanation.trim(),
+      }));
+
     onSave({
       title: title.trim(),
       bodyText: bodyText.trim(),
@@ -697,6 +783,7 @@ export default function LessonForm({
       grammarPoints: cleanPoints.map((p, i) => ({ id: `gp${i}`, ...p })),
       blankQuestions: cleanBlankQuestions,
       orderQuestions: cleanOrderQuestions,
+      grammarErrorQuestions: cleanGrammarErrorQuestions,
       showTransformHint,
       summaryQuestions: [],
       findWordQuestions: [],
@@ -728,6 +815,10 @@ export default function LessonForm({
       {category === "general" && (
         <div className="field">
           <label htmlFor="bodyText">수업 본문 (영어)</label>
+          <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+            <PassagePicker onSelect={(content) => setBodyText(content)} />
+            <SavePassageButton content={bodyText} />
+          </div>
           <textarea
             id="bodyText"
             value={bodyText}
@@ -750,6 +841,10 @@ export default function LessonForm({
             <div key={i} className="card" style={{ marginBottom: 12, background: "var(--paper)" }}>
               <div className="field">
                 <label>지문 {i + 1}</label>
+                <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+                  <PassagePicker onSelect={(content) => updateEssayPassage(i, content)} />
+                  <SavePassageButton content={p} />
+                </div>
                 <textarea
                   value={p}
                   onChange={(e) => updateEssayPassage(i, e.target.value)}
@@ -838,6 +933,20 @@ export default function LessonForm({
                   onChange={(e) => {
                     const v = e.target.value.replace(/[^0-9]/g, "");
                     setBlankCount(v === "" ? "" : Math.min(20, Number(v)));
+                  }}
+                  style={{ width: 70 }}
+                />
+              </div>
+              <div>
+                <label htmlFor="grammarErrorCount" style={{ marginBottom: 4 }}>어법 오류 고치기 개수</label>
+                <input
+                  id="grammarErrorCount"
+                  type="text"
+                  inputMode="numeric"
+                  value={grammarErrorCount}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/[^0-9]/g, "");
+                    setGrammarErrorCount(v === "" ? "" : Math.min(20, Number(v)));
                   }}
                   style={{ width: 70 }}
                 />
@@ -949,6 +1058,28 @@ export default function LessonForm({
           ))}
           <button type="button" className="btn btn-outline" onClick={addBlankQuestion}>
             + 단어 넣기 문제 추가
+          </button>
+
+          <h3 style={{ marginTop: 24 }}>어법 오류 고치기 문제 (선택)</h3>
+          {grammarErrorQuestions.length === 0 && (
+            <p className="muted" style={{ marginBottom: 12 }}>아직 추가된 문제가 없습니다.</p>
+          )}
+          {grammarErrorQuestions.map((q) => (
+            <GrammarErrorEditor
+              key={q.id}
+              sentence={q.sentence}
+              tokens={q.tokens}
+              correctAnswer={q.correctAnswer}
+              explanation={q.explanation}
+              onChangeSentence={(v) => updateGrammarErrorQuestion(q.id, "sentence", v)}
+              onChangeTokens={(t) => updateGrammarErrorQuestion(q.id, "tokens", t)}
+              onChangeCorrectAnswer={(v) => updateGrammarErrorQuestion(q.id, "correctAnswer", v)}
+              onChangeExplanation={(v) => updateGrammarErrorQuestion(q.id, "explanation", v)}
+              onRemove={() => removeGrammarErrorQuestion(q.id)}
+            />
+          ))}
+          <button type="button" className="btn btn-outline" onClick={addGrammarErrorQuestion}>
+            + 어법 오류 고치기 문제 추가
           </button>
         </>
       )}

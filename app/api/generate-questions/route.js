@@ -6,7 +6,7 @@ export const maxDuration = 60;
 
 export async function POST(request) {
   try {
-    const { bodyText, translationCount, orderCount, blankCount } = await request.json();
+    const { bodyText, translationCount, orderCount, blankCount, grammarErrorCount } = await request.json();
 
     if (!bodyText || !bodyText.trim()) {
       return NextResponse.json({ error: "본문이 필요합니다." }, { status: 400 });
@@ -15,8 +15,9 @@ export async function POST(request) {
     const tCount = Math.max(0, Math.min(20, Math.round(Number(translationCount) || 0)));
     const oCount = Math.max(0, Math.min(20, Math.round(Number(orderCount) || 0)));
     const bCount = Math.max(0, Math.min(20, Math.round(Number(blankCount) || 0)));
+    const geCount = Math.max(0, Math.min(20, Math.round(Number(grammarErrorCount) || 0)));
 
-    if (tCount + oCount + bCount === 0) {
+    if (tCount + oCount + bCount + geCount === 0) {
       return NextResponse.json({ error: "최소 한 유형은 1개 이상이어야 합니다." }, { status: 400 });
     }
 
@@ -49,19 +50,32 @@ export async function POST(request) {
    빈칸 지정은 오직 "blanks" 배열로만 하고, "word" 값은 "sentence" 안에 실제로
    그 형태 그대로 있어야 합니다 (그래야 학생 화면에서 정확히 매칭됩니다).
 
+4. "grammarError" (문장에서 어법상 틀린 부분 찾아 고치기): 문법적으로 자연스러운
+   문장을 하나 생각한 뒤, 그 안의 한 단어를 일부러 어법에 맞지 않게 바꿔서
+   "sentence"에 그 틀린 채로 넣으세요 (예: 원래 "goes"인데 "go"로, 원래 "written"인데
+   "wrote"로). 시제, 수 일치, 능동/수동태, 관계대명사, 병렬구조처럼 실제 내신 어법
+   문제에 자주 나오는 문법 포인트를 다루세요. 학생은 그 틀린 부분을 찾아 올바르게
+   고쳐 써야 합니다.
+   각 항목: { "sentence": "어법상 틀린 표현이 포함된 문장 그대로", "wrong": "문장에
+   실제로 등장하는, 어법상 틀린 그 단어(정확히 같은 형태)", "correct": "올바르게
+   고친 형태", "explanation": "왜 틀렸는지 문법 설명 한 줄" }
+   중요: "wrong"은 "sentence" 안에 정확히 그 형태로 있어야 합니다 (대소문자,
+   철자까지 동일). 문장 하나에 틀린 부분은 반드시 하나만 만드세요.
+
 반드시 아래 JSON 형식으로만 응답하세요. 다른 텍스트, 설명, 코드블록 없이:
 {
   "translation": [ ... ],
   "order": [ ... ],
-  "blank": [ ... ]
+  "blank": [ ... ],
+  "grammarError": [ ... ]
 }
-translation은 정확히 ${tCount}개, order는 정확히 ${oCount}개, blank는 정확히 ${bCount}개
-만드세요. 개수가 0인 유형은 빈 배열 []로 응답하세요. 본문에 그만큼 다룰 만한 내용이
-부족하면 만들 수 있는 만큼만 만들고 억지로 채우지 마세요.`;
+translation은 정확히 ${tCount}개, order는 정확히 ${oCount}개, blank는 정확히 ${bCount}개,
+grammarError는 정확히 ${geCount}개 만드세요. 개수가 0인 유형은 빈 배열 []로 응답하세요.
+본문에 그만큼 다룰 만한 내용이 부족하면 만들 수 있는 만큼만 만들고 억지로 채우지 마세요.`;
 
-    const userPrompt = `본문:\n${bodyText.trim()}\n\ntranslation ${tCount}개, order ${oCount}개, blank ${bCount}개`;
+    const userPrompt = `본문:\n${bodyText.trim()}\n\ntranslation ${tCount}개, order ${oCount}개, blank ${bCount}개, grammarError ${geCount}개`;
 
-    const totalCount = tCount + oCount + bCount;
+    const totalCount = tCount + oCount + bCount + geCount;
     const rawText = await callAI(systemPrompt, userPrompt, {
       maxTokens: Math.min(8000, totalCount * 280 + 500),
     });
@@ -129,7 +143,20 @@ translation은 정확히 ${tCount}개, order는 정확히 ${oCount}개, blank는
           .filter((it) => it.blanks.length > 0)
       : [];
 
-    return NextResponse.json({ translation, order, blank });
+    const grammarError = Array.isArray(parsed.grammarError)
+      ? parsed.grammarError
+          .filter((it) => it && it.sentence && it.wrong && it.correct)
+          .map((it) => ({
+            sentence: String(it.sentence).trim(),
+            wrong: String(it.wrong).trim(),
+            correct: String(it.correct).trim(),
+            explanation: it.explanation ? String(it.explanation).trim() : "",
+          }))
+          // wrong이 sentence 안에 정확히 그 형태로 있는지 확인 (단어 경계 기준)
+          .filter((it) => new RegExp(`\\b${escapeRegExp(it.wrong)}\\b`).test(it.sentence))
+      : [];
+
+    return NextResponse.json({ translation, order, blank, grammarError });
   } catch (err) {
     console.error(err);
     return NextResponse.json(

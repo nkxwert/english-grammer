@@ -249,7 +249,8 @@ export default function AdminDashboard() {
                             (l.conditionQuestions?.length ?? 0)
                           : (l.grammarPoints?.length ?? 0) +
                             (l.blankQuestions?.length ?? 0) +
-                            (l.orderQuestions?.length ?? 0))}
+                            (l.orderQuestions?.length ?? 0) +
+                            (l.grammarErrorQuestions?.length ?? 0))}
                         개
                       </div>
                     </div>
