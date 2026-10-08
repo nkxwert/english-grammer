@@ -749,18 +749,18 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     if (!g) return;
 
     if ((g.kind === "draw" || g.kind === "erase") && g.id === e.pointerId) {
-      const events = e.nativeEvent.getCoalescedEvents?.() || [];
-      const evs = events.length ? events : [e.nativeEvent];
       if (g.kind === "draw") {
+        // Excalidraw처럼 화면이 갱신될 때 한 번씩만 점을 받습니다. 펜이 보내는 촘촘한 점
+        // (getCoalescedEvents)까지 다 쓰면 펜 끝의 미세한 떨림이 그대로 남아 선이 우글우글해집니다.
         const list = g.stroke.points;
-        const minGap = 0.5 / viewRef.current.z;
-        for (const ev of evs) {
-          const p = toWorld(ev.clientX, ev.clientY);
-          const last = list[list.length - 1];
-          if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= minGap) list.push(p);
-        }
+        const p = toWorld(e.clientX, e.clientY);
+        const last = list[list.length - 1];
+        if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= 1 / viewRef.current.z) list.push(p);
         requestPaint(false, true);
       } else {
+        // 지우개는 빨리 문질러도 빠짐없이 지우도록 촘촘한 점까지 씁니다.
+        const events = e.nativeEvent.getCoalescedEvents?.() || [];
+        const evs = events.length ? events : [e.nativeEvent];
         eraseAt(evs.map((ev) => toWorld(ev.clientX, ev.clientY)));
       }
     } else if (g.kind === "passage" && g.id === e.pointerId) {
