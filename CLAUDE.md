@@ -1,0 +1,44 @@
+# 영작 연습장 (english-grammer) — 작업 인수인계 메모
+
+Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니다. (claude.ai 대화에서 v19까지 만든 내용을 정리)
+
+## 프로젝트 개요
+- 한국 고등학교(고1) 영어 영작/문법 연습 웹앱. 학생은 로그인 없이 이름+학번으로 풀이, 선생님은 관리자 로그인.
+- 스택: Next.js 15.5 (App Router, JavaScript, 모두 클라이언트 컴포넌트 위주), Firebase (Firestore + Auth), Vercel 배포.
+- AI: `lib/aiClient.js`의 `callAI(system, user, {maxTokens})`. 기본 Claude Haiku 4.5, Firestore `settings/ai`의 `provider`로 Gemini 전환 가능. 재시도/타임아웃 포함.
+- 배포: https://english-grammer-zeta.vercel.app , GitHub `nkxwert/english-grammer` (main 브랜치 push → Vercel 자동 배포).
+- 관리자 아이디 `seohaeadmin` → 내부적으로 `seohaeadmin@admin.internal` (비밀번호는 Firebase 콘솔에서만 관리, 코드/문서에 넣지 말 것).
+
+## 사용자(선생님) 작업 방식
+- 한국어로 대화. 비개발 용어로 짧게 설명하는 걸 선호.
+- 변경 후에는 `npm run build`로 확인. (로컬 빌드 시 더미 `.env.local` 필요: NEXT_PUBLIC_FIREBASE_* 6개)
+- 반영은 Termux에서 `git add . && git commit -m "..." && git push -f origin main` 또는 GitHub Desktop.
+- Firestore 규칙(`firestore.rules`)을 바꾸면 Firebase 콘솔에 직접 다시 게시해야 함.
+
+## 데이터 구조 (Firestore)
+- `lessons`: `category`("general"|"essay"), `title`, `bodyText`, `order`(드래그 순서, 새 수업은 `-Date.now()`로 맨 위), `hidden`, `createdAt`
+  - general: `grammarPoints`(영작), `orderQuestions`, `blankQuestions`, `grammarErrorQuestions`, `showTransformHint`
+  - essay: `essayPassages[]`, `summaryQuestions`(layout paragraph|table, passage2, 빈칸 parts에 minWords/maxWords/startsWith/wordBank/wordBankRequireAll/korean/answerLine), `findWordQuestions`, `conditionQuestions`
+  - 문제 id는 저장 시 유지됨(예전 gp0 형식 + 새 UUID 혼재). 제출 기록과 연결되므로 바꾸지 말 것.
+- `submissions`: lessonId, studentName, studentNumber, questionType, grammarPointId(요약문/찾아쓰기는 "질문id:빈칸id"), questionLabel(제출 시점 문제 문구), studentAnswer, aiFeedback{score,isCorrect,explanation,suggestion}, submittedAt
+- `settings/ai`: provider, enableThinking, gradingMode(strict|lenient)
+- `passages`: 지문 즐겨찾기 title, content, order, createdAt
+- 규칙: lessons 읽기 공개/쓰기 인증, submissions 생성 공개/나머지 인증, settings 읽기 공개/쓰기 인증, passages 인증만.
+
+## 주요 파일
+- `components/LessonForm.js`: 수업 생성/수정 공용 폼 + AI 문제 생성(요청사항 입력란 포함). AI 응답은 `asArray/asString/asStringArray`로 타입 검사.
+- `app/admin/lessons/[id]/edit/page.js`, `app/admin/new/page.js`: 저장 20초 넘으면 "timeout" 표시. 새 수업은 미리 정한 id로 setDoc(재시도해도 중복 없음).
+- `app/lesson/[id]/page.js`: 학생 풀이/채점. 오류 난 문제만 재채점, AI 요청 동시 4개 제한.
+- `app/api/*`: generate-questions, generate-essay-questions, grade, grade-essay(코드로 조건 사전검사: lib/blankRules.js), grade-error, suggest-base-form. 모두 `maxDuration = 60`, AI JSON은 `lib/aiJson.js`로 파싱.
+- `lib/firestoreRead.js`: 읽기 7초 무응답 시 Firestore 연결 재설정 후 재시도(모바일에서 로딩 멈춤 대응).
+- `lib/useDragReorder.js`: 수업 목록·지문 즐겨찾기 드래그 정렬. `lib/sortByOrder.js`: 정렬 규칙.
+- `lib/normalizeLesson.js`: 불러온 수업 데이터 기본값 채우기.
+
+## 규칙/주의
+- 요약문 빈칸 표시는 대문자 한 글자 `(A)`만 인정 (`a(n)` 오인 방지). 같은 표시 중복 시 두 번째는 글자로 처리.
+- Firestore는 `undefined` 값을 거부 → 저장 전 `JSON.parse(JSON.stringify(data))`.
+- 복합 인덱스 피하려고 정렬은 대부분 클라이언트에서.
+- README.md에 버전별 변경 내역(v7~v19) 정리되어 있음.
+
+## 남은 아이디어 (요청 시)
+- 제출 기록이 수천 건 넘으면 제출 현황을 "최근 30일만 불러오기"로 바꾸기 (Firestore 무료 읽기 한도 대비).

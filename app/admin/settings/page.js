@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { readWithRecovery } from "@/lib/firestoreRead";
 import { useAdminAuth } from "@/lib/useAdminAuth";
 import AdminTopbar from "@/components/AdminTopbar";
 import { withTimeout } from "@/lib/withTimeout";
@@ -21,7 +22,7 @@ export default function AdminSettings() {
 
   async function loadAiSettings() {
     try {
-      const snap = await withTimeout(getDoc(doc(db, "settings", "ai")));
+      const snap = await readWithRecovery(() => getDoc(doc(db, "settings", "ai")));
       setAiSettings(snap.exists() ? snap.data() : { enableThinking: false, provider: null });
     } catch (err) {
       console.error(err);

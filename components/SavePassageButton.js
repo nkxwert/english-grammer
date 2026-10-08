@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { topOrder } from "@/lib/sortByOrder";
 
 export default function SavePassageButton({ content }) {
   const [saving, setSaving] = useState(false);
@@ -25,6 +26,7 @@ export default function SavePassageButton({ content }) {
       await addDoc(collection(db, "passages"), {
         title: title.trim(),
         content: text,
+        order: topOrder(),
         createdAt: serverTimestamp(),
       });
       setDone(true);

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { collection, getDocs, orderBy, query } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { readWithRecovery } from "@/lib/firestoreRead";
 import { useAdminAuth } from "@/lib/useAdminAuth";
 import AdminTopbar from "@/components/AdminTopbar";
 import { withTimeout } from "@/lib/withTimeout";
@@ -47,14 +48,17 @@ export default function AllSubmissions() {
     setLoading(true);
     setLoadError("");
     try {
-      const lessonsSnap = await withTimeout(getDocs(query(collection(db, "lessons"), orderBy("createdAt", "desc"))), 20000);
+      const lessonsSnap = await readWithRecovery(() => getDocs(query(collection(db, "lessons"), orderBy("createdAt", "desc"))));
       const lessonList = lessonsSnap.docs.map((d) => normalizeLesson(d.id, d.data()));
       setLessons(lessonList);
       setLessonMap(Object.fromEntries(lessonList.map((l) => [l.id, l])));
 
       // 수업별로 필터링하지 않고 전체를 한 번에 가져온 뒤 화면에서 필터링합니다.
       // (필터를 바꿀 때마다 다시 불러올 필요 없이 즉시 반영되도록)
-      const subsSnap = await withTimeout(getDocs(collection(db, "submissions")), 30000);
+      const subsSnap = await readWithRecovery(() => getDocs(collection(db, "submissions")), {
+        firstTimeoutMs: 12000,
+        retryTimeoutMs: 40000,
+      });
       const subs = subsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
       subs.sort((a, b) => (b.submittedAt?.toMillis?.() ?? 0) - (a.submittedAt?.toMillis?.() ?? 0));
       setSubmissions(subs);

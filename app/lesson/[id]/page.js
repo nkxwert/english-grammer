@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { addDoc, collection, doc, getDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { readWithRecovery } from "@/lib/firestoreRead";
 import LoadingOverlay from "@/components/LoadingOverlay";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 import BlankFillQuestion from "@/components/BlankFillQuestion";
@@ -119,7 +120,7 @@ export default function LessonPractice() {
     if (!id) return;
     (async () => {
       try {
-        const snap = await withTimeout(getDoc(doc(db, "lessons", id)));
+        const snap = await readWithRecovery(() => getDoc(doc(db, "lessons", id)));
         setLesson(snap.exists() ? normalizeLesson(snap.id, snap.data()) : null);
       } catch (err) {
         console.error(err);

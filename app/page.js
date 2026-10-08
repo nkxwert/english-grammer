@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { collection, getDocs, orderBy, query } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { readWithRecovery } from "@/lib/firestoreRead";
+import { sortLessons } from "@/lib/sortByOrder";
 import LoadingOverlay from "@/components/LoadingOverlay";
 import { withTimeout } from "@/lib/withTimeout";
 
@@ -47,18 +49,6 @@ function LessonList({ lessons }) {
   );
 }
 
-// 관리자가 지정한 순서(order)를 우선 따르고, 없으면 최신순(생성일)으로 정렬합니다.
-// (admin/page.js의 sortLessons와 동일한 규칙 — 여기는 숨긴 수업이 이미 제외된 뒤라
-// hidden 비교가 없을 뿐입니다.)
-function sortLessons(a, b) {
-  const ao = a.order ?? Number.MAX_SAFE_INTEGER;
-  const bo = b.order ?? Number.MAX_SAFE_INTEGER;
-  if (ao !== bo) return ao - bo;
-
-  const at = a.createdAt?.toMillis?.() ?? 0;
-  const bt = b.createdAt?.toMillis?.() ?? 0;
-  return bt - at;
-}
 
 export default function Home() {
   const [lessons, setLessons] = useState(undefined); // undefined = 로딩 중
@@ -69,7 +59,7 @@ export default function Home() {
     (async () => {
       try {
         const q = query(collection(db, "lessons"), orderBy("createdAt", "desc"));
-        const snap = await withTimeout(getDocs(q));
+        const snap = await readWithRecovery(() => getDocs(q));
         const list = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
           .filter((l) => !l.hidden);

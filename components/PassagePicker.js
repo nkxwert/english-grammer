@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { collection, getDocs, orderBy, query } from "firebase/firestore";
+import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { readWithRecovery } from "@/lib/firestoreRead";
+import { sortPassages } from "@/lib/sortByOrder";
 import { withTimeout } from "@/lib/withTimeout";
 
 export default function PassagePicker({ onSelect }) {
@@ -19,8 +21,8 @@ export default function PassagePicker({ onSelect }) {
     setLoading(true);
     setError("");
     try {
-      const snap = await withTimeout(getDocs(query(collection(db, "passages"), orderBy("title"))));
-      setPassages(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const snap = await readWithRecovery(() => getDocs(collection(db, "passages")));
+      setPassages(snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(sortPassages));
     } catch (err) {
       setError("불러오지 못했습니다: " + err.message);
     } finally {

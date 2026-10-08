@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { collection, doc, serverTimestamp, setDoc } from "firebase/firestore";
 import { withTimeout, isTimeoutError } from "@/lib/withTimeout";
+import { topOrder } from "@/lib/sortByOrder";
 import { db } from "@/lib/firebase";
 import { useAdminAuth } from "@/lib/useAdminAuth";
 import AdminTopbar from "@/components/AdminTopbar";
@@ -27,7 +28,7 @@ export default function NewLesson() {
       const lessonId = pendingIdRef.current;
       const clean = JSON.parse(JSON.stringify(data)); // undefined 값 제거
       await withTimeout(
-        setDoc(doc(db, "lessons", lessonId), { ...clean, createdAt: serverTimestamp() }),
+        setDoc(doc(db, "lessons", lessonId), { ...clean, order: topOrder(), createdAt: serverTimestamp() }),
         20000
       );
       pendingIdRef.current = null;

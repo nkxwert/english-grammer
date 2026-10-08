@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { doc, getDoc, serverTimestamp, updateDoc } from "firebase/firestore";
 import Link from "next/link";
 import { db } from "@/lib/firebase";
+import { readWithRecovery } from "@/lib/firestoreRead";
 import { useAdminAuth } from "@/lib/useAdminAuth";
 import AdminTopbar from "@/components/AdminTopbar";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
@@ -37,7 +38,7 @@ export default function EditLesson() {
       setLoading(true);
       setLoadError("");
       try {
-        const snap = await withTimeout(getDoc(doc(db, "lessons", id)));
+        const snap = await readWithRecovery(() => getDoc(doc(db, "lessons", id)));
         if (cancelled) return;
         setLesson(snap.exists() ? normalizeLesson(snap.id, snap.data()) : null);
       } catch (err) {

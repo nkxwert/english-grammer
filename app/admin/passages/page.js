@@ -11,9 +11,13 @@ import {
   query,
   serverTimestamp,
   updateDoc,
+  writeBatch,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { readWithRecovery } from "@/lib/firestoreRead";
 import { useAdminAuth } from "@/lib/useAdminAuth";
+import { useDragReorder } from "@/lib/useDragReorder";
+import { sortPassages, topOrder } from "@/lib/sortByOrder";
 import AdminTopbar from "@/components/AdminTopbar";
 import { withTimeout } from "@/lib/withTimeout";
 
@@ -41,8 +45,8 @@ export default function PassageLibrary() {
     setLoading(true);
     setError("");
     try {
-      const snap = await withTimeout(getDocs(query(collection(db, "passages"), orderBy("title"))));
-      setPassages(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const snap = await readWithRecovery(() => getDocs(collection(db, "passages")));
+      setPassages(snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(sortPassages));
     } catch (err) {
       setError("불러오지 못했습니다: " + err.message);
     } finally {
@@ -58,6 +62,7 @@ export default function PassageLibrary() {
       await addDoc(collection(db, "passages"), {
         title: newTitle.trim(),
         content: newContent.trim(),
+        order: topOrder(),
         createdAt: serverTimestamp(),
       });
       setNewTitle("");
@@ -99,6 +104,23 @@ export default function PassageLibrary() {
       alert("삭제 중 오류가 발생했습니다: " + err.message);
     }
   }
+
+  async function handleReorder(newIds) {
+    const orderMap = Object.fromEntries(newIds.map((id, i) => [id, i]));
+    const changedIds = newIds.filter((id) => passages.find((p) => p.id === id)?.order !== orderMap[id]);
+    setPassages((prev) => prev.map((p) => ({ ...p, order: orderMap[p.id] ?? p.order })).sort(sortPassages));
+    try {
+      const batch = writeBatch(db);
+      changedIds.forEach((id) => batch.update(doc(db, "passages", id), { order: orderMap[id] }));
+      await batch.commit();
+    } catch (err) {
+      alert("순서 변경 중 오류가 발생했습니다: " + err.message);
+      load();
+    }
+  }
+
+  const { itemRef, handleProps, itemStyle } = useDragReorder(handleReorder);
+  const passageIds = passages.map((p) => p.id);
 
   if (user === undefined) {
     return (
@@ -150,6 +172,9 @@ export default function PassageLibrary() {
 
       <div className="section">
         <h3>저장된 지문 ({passages.length}개)</h3>
+        {passages.length > 1 && (
+          <p className="muted" style={{ marginBottom: 12 }}>왼쪽 ≡를 잡고 끌면 순서를 바꿀 수 있어요. 이 순서대로 "즐겨찾기에서 가져오기" 목록에도 나와요.</p>
+        )}
         {error && <p className="error-text">{error}</p>}
         {loading ? (
           <p className="muted">불러오는 중...</p>
@@ -157,7 +182,7 @@ export default function PassageLibrary() {
           <p className="muted">아직 저장된 지문이 없습니다.</p>
         ) : (
           passages.map((p) => (
-            <div key={p.id} className="card">
+            <div key={p.id} ref={itemRef(p.id)} className="card" style={itemStyle(p.id)}>
               {editingId === p.id ? (
                 <>
                   <div className="field">
@@ -187,7 +212,26 @@ export default function PassageLibrary() {
                 </>
               ) : (
                 <>
-                  <div style={{ fontWeight: 500, marginBottom: 8 }}>{p.title}</div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: 8 }}>
+                    {editingId === null && (
+                      <button
+                        type="button"
+                        {...handleProps(p.id, passageIds)}
+                        style={{
+                          ...handleProps(p.id, passageIds).style,
+                          border: "none",
+                          background: "none",
+                          fontSize: 22,
+                          color: "var(--muted)",
+                          padding: "2px 10px 2px 0",
+                          flexShrink: 0,
+                        }}
+                      >
+                        ≡
+                      </button>
+                    )}
+                    <div style={{ fontWeight: 500 }}>{p.title}</div>
+                  </div>
                   <p className="muted" style={{ whiteSpace: "pre-wrap", marginBottom: 12 }}>
                     {(p.content || "").slice(0, 120)}
                     {(p.content || "").length > 120 ? "..." : ""}
