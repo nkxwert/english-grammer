@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import Link from "next/link";
+import getStroke from "perfect-freehand";
 import { loadBoard, saveBoard, loadPrefs, savePrefs } from "@/lib/whiteboardStorage";
 import WhiteboardColorPicker from "@/components/WhiteboardColorPicker";
 import {
@@ -17,6 +18,7 @@ import {
   PenIcon,
   PlusIcon,
   RedoIcon,
+  SelectIcon,
   StrokeWidthIcon,
   StylusIcon,
   TrashIcon,
@@ -25,43 +27,74 @@ import {
 
 // 화면 전체를 쓰는 Excalidraw 같은 지문 화이트보드.
 //
-// - 종이(paper)는 무한하지 않은 큰 종이 한 장입니다. 가운데 위쪽에 지문(제목+본문)이 HTML
-//   글자로 놓이고, 그 위에 화면 크기의 투명 캔버스를 겹쳐 필기를 그립니다. 지문은 캔버스에
-//   그린 게 아니라서 지우개나 "필기 전체 지우기"로 절대 지워지지 않습니다.
-// - 지문은 항상 같은 폭(TEXT_W)으로 배치하고 화면 전체를 확대/축소/이동(view)합니다.
-//   그래서 화면 크기가 바뀌어도 줄바꿈이 그대로라 필기 위치가 어긋나지 않습니다.
+// - 종이(paper)는 무한하지 않은 큰 종이 한 장입니다. 지문(제목+본문)은 HTML 글자로 종이 위에
+//   놓이고, 그 위에 화면 크기의 투명 캔버스를 겹쳐 필기를 그립니다. 지문은 캔버스에 그린 게
+//   아니라서 지우개나 "필기 전체 지우기"로 절대 지워지지 않습니다.
+// - 지문은 항상 같은 폭(TEXT_W)으로 줄바꿈한 뒤, 위치(x, y)와 가로·세로 배율(sx, sy)로 통째로
+//   옮기고 늘립니다. 장평 = sx / sy. 줄바꿈이 바뀌지 않으니 지문 위 필기도 같은 비율로 따라
+//   움직이면 글자에 딱 맞게 남습니다.
 // - 필기 좌표는 종이 기준(world) 좌표로 저장합니다. 화면 좌표 = world * z + (x, y)
 const TEXT_W = 720;
-const MARGIN_X = 360; // 지문 양옆 여백
+const MARGIN_X = 900; // 지문 양옆 여백 (필기할 수 있는 가로 공간)
 const PASSAGE_TOP = 80;
 const BOTTOM_SPACE = 900; // 지문 아래 여백
 const PAPER_W = TEXT_W + MARGIN_X * 2;
+const DEFAULT_PASSAGE = { x: MARGIN_X, y: PASSAGE_TOP, sx: 1, sy: 1 };
+const SIZE_MIN = 0.4;
+const SIZE_MAX = 4;
+const STRETCH_MIN = 0.5; // 장평 50%
+const STRETCH_MAX = 2; // 장평 200%
 const MAX_Z = 5;
 const MAX_HISTORY = 100;
 const ERASER_RADIUS = 10; // 화면 기준 px
+const HANDLE_PX = 10; // 지문 손잡이 크기 (화면 기준 px)
 const CANCEL_STROKE_MS = 400; // 두 번째 손가락이 이 시간 안에 닿으면 첫 손가락 선은 취소
 
 const PEN_QUICK = ["#1e1e1e", "#e03131", "#2f9e44", "#1971c2", "#f08c00"];
 const HL_QUICK = ["#ffd43b", "#69db7c", "#f783ac", "#4dabf7", "#ffa94d"];
-const WIDTHS = { pen: [2, 4, 7], hl: [14, 22, 32] };
+const WIDTHS = { pen: [3, 5, 9], hl: [14, 22, 32] };
 const WIDTH_LABELS = ["가늘게", "굵게", "아주 굵게"];
 const WIDTH_ICON = [1.5, 3, 5];
 
 const TOOLS = [
   { key: "move", label: "이동", shortcut: "H", Icon: HandIcon },
+  { key: "select", label: "지문 옮기기·크기", shortcut: "V", Icon: SelectIcon },
   { key: "pen", label: "펜", shortcut: "P", Icon: PenIcon },
   { key: "hl", label: "형광펜", shortcut: "M", Icon: HighlighterIcon },
   { key: "eraser", label: "지우개", shortcut: "E", Icon: EraserIcon },
 ];
-const SHORTCUTS = { h: "move", p: "pen", m: "hl", e: "eraser" };
+const SHORTCUTS = { h: "move", v: "select", p: "pen", m: "hl", e: "eraser" };
+
+// 지문 손잡이: 모서리는 크기(비율 유지), 양옆은 장평
+const HANDLES = [
+  { key: "nw", fx: 0, fy: 0, cursor: "nwse-resize" },
+  { key: "ne", fx: 1, fy: 0, cursor: "nesw-resize" },
+  { key: "sw", fx: 0, fy: 1, cursor: "nesw-resize" },
+  { key: "se", fx: 1, fy: 1, cursor: "nwse-resize" },
+  { key: "w", fx: 0, fy: 0.5, cursor: "ew-resize" },
+  { key: "e", fx: 1, fy: 0.5, cursor: "ew-resize" },
+];
 
 const ERASER_CURSOR =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Ccircle cx='11' cy='11' r='9' fill='white' fill-opacity='0.6' stroke='%231e1e1e' stroke-width='1.5'/%3E%3C/svg%3E\") 11 11, auto";
+
+const EMPTY = { strokes: [], passage: DEFAULT_PASSAGE };
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
+function isDefaultPassage(p) {
+  return p.x === DEFAULT_PASSAGE.x && p.y === DEFAULT_PASSAGE.y && p.sx === 1 && p.sy === 1;
+}
+
+function validPassage(p) {
+  return p && ["x", "y", "sx", "sy"].every((k) => Number.isFinite(p[k])) && p.sx > 0 && p.sy > 0
+    ? { x: p.x, y: p.y, sx: p.sx, sy: p.sy }
+    : DEFAULT_PASSAGE;
+}
+
+// 되돌리기 기록은 "필기 + 지문 위치/크기"를 한 묶음으로 남깁니다.
 function boardReducer(state, action) {
   const push = (next) => ({
     past: [...state.past, state.present].slice(-MAX_HISTORY),
@@ -70,18 +103,18 @@ function boardReducer(state, action) {
   });
   switch (action.type) {
     case "load":
-      return { past: [], present: action.strokes, future: [] };
+      return { past: [], present: action.present, future: [] };
     case "add":
-      return push([...state.present, action.stroke]);
-    // 지우개로 문지르는 동안은 기록 없이 바꾸고, 손을 뗄 때 한 번만 되돌리기 기록을 남깁니다.
+      return push({ ...state.present, strokes: [...state.present.strokes, action.stroke] });
+    // 지우개로 문지르거나 지문을 끄는 동안은 기록 없이 바꾸고, 손을 뗄 때 한 번만 기록을 남깁니다.
     case "set":
-      return { ...state, present: action.strokes };
+      return { ...state, present: action.present };
     case "commit":
       return action.before === state.present
         ? state
         : { past: [...state.past, action.before].slice(-MAX_HISTORY), present: state.present, future: [] };
     case "clear":
-      return state.present.length ? push([]) : state;
+      return state.present.strokes.length ? push({ ...state.present, strokes: [] }) : state;
     case "undo":
       if (!state.past.length) return state;
       return {
@@ -101,33 +134,70 @@ function boardReducer(state, action) {
   }
 }
 
-function drawStroke(ctx, s) {
-  const pts = s.points;
-  if (!pts.length) return;
+// ---- 펜 선 모양: Excalidraw와 같은 perfect-freehand로 손떨림을 줄이고 필압처럼 굵기를 바꿉니다.
+// 손떨림처럼 잘게 흔들리는 부분만 이웃 점들과 평균 내어 펴 줍니다. (선 모양과 양 끝은 그대로)
+const SMOOTH_WEIGHTS = [1, 2, 3, 2, 1];
+function smoothPoints(pts) {
+  if (pts.length < 5) return pts;
+  const half = 2;
+  return pts.map((p, i) => {
+    if (i < half || i >= pts.length - half) return p;
+    let x = 0, y = 0, w = 0;
+    for (let k = -half; k <= half; k++) {
+      const q = pts[i + k];
+      const wk = SMOOTH_WEIGHTS[k + half];
+      x += q[0] * wk;
+      y += q[1] * wk;
+      w += wk;
+    }
+    return [x / w, y / w, p[2]];
+  });
+}
+
+function strokeOutline(s, last) {
+  const hl = s.tool === "hl";
+  return getStroke(
+    smoothPoints(s.points).map((p) => [p[0], p[1], p[2] ?? 0.5]),
+    {
+      size: s.size,
+      thinning: hl ? 0 : 0.6,
+      smoothing: 0.5,
+      streamline: hl ? 0.7 : 0.6,
+      simulatePressure: !hl && !s.pressure,
+      easing: (t) => Math.sin((t * Math.PI) / 2),
+      start: { cap: true },
+      end: { cap: true },
+      last,
+    }
+  );
+}
+
+function outlineToPath(pts) {
+  const path = new Path2D();
+  if (!pts.length) return path;
+  path.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 0; i < pts.length; i++) {
+    const [x0, y0] = pts[i];
+    const [x1, y1] = pts[(i + 1) % pts.length];
+    path.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2);
+  }
+  path.closePath();
+  return path;
+}
+
+const pathCache = new WeakMap();
+
+function drawStroke(ctx, s, live = false) {
+  if (!s.points.length) return;
+  let path = live ? null : pathCache.get(s);
+  if (!path) {
+    path = outlineToPath(strokeOutline(s, !live));
+    if (!live) pathCache.set(s, path);
+  }
   ctx.save();
   ctx.globalAlpha = s.tool === "hl" ? 0.4 : 1;
-  ctx.strokeStyle = s.color;
   ctx.fillStyle = s.color;
-  ctx.lineWidth = s.size;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  if (pts.length === 1) {
-    ctx.beginPath();
-    ctx.arc(pts[0][0], pts[0][1], s.size / 2, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    // 점 사이를 중간점 기준 곡선으로 이어서 선을 부드럽게 만듭니다.
-    ctx.beginPath();
-    ctx.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length - 1; i++) {
-      const mx = (pts[i][0] + pts[i + 1][0]) / 2;
-      const my = (pts[i][1] + pts[i + 1][1]) / 2;
-      ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
-    }
-    const last = pts[pts.length - 1];
-    ctx.lineTo(last[0], last[1]);
-    ctx.stroke();
-  }
+  ctx.fill(path);
   ctx.restore();
 }
 
@@ -150,8 +220,23 @@ function strokeHit(s, x, y, r) {
   return false;
 }
 
+function strokeCenter(s) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [x, y] of s.points) {
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  return [(minX + maxX) / 2, (minY + maxY) / 2];
+}
+
+function passageBox(p, baseH) {
+  return { x: p.x, y: p.y, w: TEXT_W * p.sx, h: baseH * p.sy };
+}
+
 export default function PassageWhiteboard({ storageKey, title, text, backHref }) {
-  const [board, dispatch] = useReducer(boardReducer, { past: [], present: [], future: [] });
+  const [board, dispatch] = useReducer(boardReducer, { past: [], present: EMPTY, future: [] });
   const [loaded, setLoaded] = useState(false);
   const [notice, setNotice] = useState("");
   const [saveFailed, setSaveFailed] = useState(false);
@@ -164,9 +249,24 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const [pickerOpen, setPickerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [penMode, setPenMode] = useState(false);
+  const [moveNotes, setMoveNotes] = useState(true);
   const [spaceDown, setSpaceDown] = useState(false);
+  const [hoverCursor, setHoverCursor] = useState(null);
   const [zoomPct, setZoomPct] = useState(100);
-  const [paperH, setPaperH] = useState(1600);
+  const [baseH, setBaseH] = useState(600); // 배율 적용 전 지문 높이
+
+  const { strokes, passage } = board.present;
+  const box = passageBox(passage, baseH);
+
+  // 종이 높이: 지문 아래 여백과 필기가 모두 들어가게
+  const maxStrokeY = useMemo(() => {
+    let m = 0;
+    for (const s of strokes) for (const p of s.points) if (p[1] > m) m = p[1];
+    return m;
+  }, [strokes]);
+  const paperH = Math.ceil(
+    Math.max(PASSAGE_TOP + baseH + BOTTOM_SPACE, box.y + box.h + 600, maxStrokeY + 300)
+  );
 
   const rootRef = useRef(null);
   const surfaceRef = useRef(null);
@@ -179,15 +279,20 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const sizeRef = useRef({ w: 1, h: 1, dpr: 1 });
   const paperHRef = useRef(paperH);
   paperHRef.current = paperH;
+  const baseHRef = useRef(baseH);
+  baseHRef.current = baseH;
   const presentRef = useRef(board.present);
   presentRef.current = board.present;
   const toolRef = useRef(tool);
   toolRef.current = tool;
   const penModeRef = useRef(penMode);
   penModeRef.current = penMode;
+  const moveNotesRef = useRef(moveNotes);
+  moveNotesRef.current = moveNotes;
   const spaceRef = useRef(false);
   const pointersRef = useRef(new Map()); // 화면에 닿아 있는 손가락/펜/마우스
-  const gestureRef = useRef(null); // 지금 하고 있는 동작 (그리기/지우기/이동/두 손가락)
+  const gestureRef = useRef(null); // 지금 하고 있는 동작 (그리기/지우기/이동/두 손가락/지문 옮기기)
+  const sliderSnapRef = useRef(null); // 지문 크기·장평 슬라이더를 움직이기 시작한 순간의 상태
   const fittedRef = useRef(false);
   const rafRef = useRef(0);
   const dirtyRef = useRef({ main: false, live: false });
@@ -197,11 +302,15 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     const prefs = loadPrefs();
     setPenMode(!!prefs.penMode);
     setPanelHidden(!!prefs.panelHidden);
+    if (prefs.moveNotes === false) setMoveNotes(false);
   }, []);
 
   useEffect(() => {
     const saved = loadBoard(storageKey);
-    dispatch({ type: "load", strokes: saved?.strokes || [] });
+    dispatch({
+      type: "load",
+      present: { strokes: saved?.strokes || [], passage: validPassage(saved?.passage) },
+    });
     if (saved && saved.strokes.length && saved.text !== text) {
       setNotice("선생님이 지문을 수정해서 예전 필기 위치가 조금 어긋날 수 있어요.");
     }
@@ -209,13 +318,14 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   }, [storageKey, text]);
 
   // ---- 필기가 바뀔 때마다 기기에 저장 (잠깐 모았다가 한 번에) ----
-  const pendingSaveRef = useRef(null);
+  const pendingSaveRef = useRef(undefined);
   useEffect(() => {
     if (!loaded) return;
-    const data = { text, strokes: board.present, updatedAt: Date.now() };
+    const { strokes: st, passage: ps } = board.present;
+    const data = !st.length && isDefaultPassage(ps) ? null : { text, strokes: st, passage: ps, updatedAt: Date.now() };
     pendingSaveRef.current = data;
     const t = setTimeout(() => {
-      pendingSaveRef.current = null;
+      pendingSaveRef.current = undefined;
       setSaveFailed(!saveBoard(storageKey, data));
     }, 400);
     return () => clearTimeout(t);
@@ -223,9 +333,9 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
 
   useEffect(() => {
     const flush = () => {
-      if (pendingSaveRef.current) {
+      if (pendingSaveRef.current !== undefined) {
         saveBoard(storageKey, pendingSaveRef.current);
-        pendingSaveRef.current = null;
+        pendingSaveRef.current = undefined;
       }
     };
     window.addEventListener("pagehide", flush);
@@ -254,13 +364,13 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     };
     if (dirtyRef.current.main && mainCanvasRef.current) {
       const ctx = prep(mainCanvasRef.current);
-      for (const s of presentRef.current) drawStroke(ctx, s);
+      for (const s of presentRef.current.strokes) drawStroke(ctx, s);
       ctx.restore();
     }
     if (dirtyRef.current.live && liveCanvasRef.current) {
       const ctx = prep(liveCanvasRef.current);
       const g = gestureRef.current;
-      if (g && g.kind === "draw") drawStroke(ctx, g.stroke);
+      if (g && g.kind === "draw") drawStroke(ctx, g.stroke, true);
       ctx.restore();
     }
     dirtyRef.current = { main: false, live: false };
@@ -321,14 +431,11 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   // 지문이 화면 폭에 맞게 보이도록
   const fitToPassage = useCallback(() => {
     const { w } = sizeRef.current;
-    // 넓은 화면에서는 왼쪽 색 패널에 지문이 가리지 않도록 양옆을 비워 둡니다.
+    const b = passageBox(presentRef.current.passage, baseHRef.current);
+    // 넓은 화면에서는 왼쪽 패널에 지문이 가리지 않도록 양옆을 비워 둡니다.
     const room = w >= 900 ? w - 480 : w - 48;
-    const z = clamp(room / TEXT_W, 0.2, 1.2);
-    setView({
-      x: w / 2 - (MARGIN_X + TEXT_W / 2) * z,
-      y: 72 - (PASSAGE_TOP - 24) * z,
-      z,
-    });
+    const z = clamp(room / b.w, 0.2, 1.2);
+    setView({ x: w / 2 - (b.x + b.w / 2) * z, y: 72 - (b.y - 24) * z, z });
   }, [setView]);
 
   // ---- 화면 크기 / 지문 높이 ----
@@ -347,27 +454,135 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
         c.style.width = `${w}px`;
         c.style.height = `${h}px`;
       }
-      const ph = Math.ceil(PASSAGE_TOP + ps.offsetHeight + BOTTOM_SPACE);
-      paperHRef.current = ph;
-      setPaperH(ph);
-      if (!fittedRef.current) {
-        fittedRef.current = true;
-        fitToPassage();
-      } else {
-        setView(viewRef.current);
-      }
+      baseHRef.current = ps.offsetHeight;
+      setBaseH(ps.offsetHeight);
+      setView(viewRef.current);
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(root);
     ro.observe(ps);
     return () => ro.disconnect();
-  }, [fitToPassage, setView]);
+  }, [setView]);
 
-  // 필기가 바뀌면 다시 그리기
+  // 저장된 지문 위치를 불러온 뒤 처음 한 번 지문에 맞추기
+  useEffect(() => {
+    if (!loaded || fittedRef.current) return;
+    fittedRef.current = true;
+    fitToPassage();
+  }, [loaded, fitToPassage]);
+
+  // 종이 높이가 바뀌면 이동 범위 다시 맞추기, 필기가 바뀌면 다시 그리기
+  useEffect(() => {
+    setView(viewRef.current);
+  }, [paperH, setView]);
+
   useEffect(() => {
     requestPaint(true, false);
-  }, [board.present, requestPaint]);
+  }, [strokes, requestPaint]);
+
+  // ---- 지문 옮기기/크기/장평 ----
+  function passageSnapshot() {
+    const cur = presentRef.current;
+    const b = passageBox(cur.passage, baseHRef.current);
+    const pad = 16;
+    const attached = new Set();
+    if (moveNotesRef.current) {
+      cur.strokes.forEach((s, i) => {
+        const [cx, cy] = strokeCenter(s);
+        if (cx >= b.x - pad && cx <= b.x + b.w + pad && cy >= b.y - pad && cy <= b.y + b.h + pad) attached.add(i);
+      });
+    }
+    return { before: cur, passage: cur.passage, attached };
+  }
+
+  // 지문을 next로 바꾸고, 지문 위에 있던 필기도 같은 비율로 옮깁니다.
+  function applyPassage(snap, nextRaw) {
+    const r4 = (v) => Math.round(v * 10000) / 10000;
+    const next = { x: r4(nextRaw.x), y: r4(nextRaw.y), sx: r4(nextRaw.sx), sy: r4(nextRaw.sy) };
+    const p0 = snap.passage;
+    const fx = next.sx / p0.sx;
+    const fy = next.sy / p0.sy;
+    const map = ([x, y, ...rest]) => [
+      Math.round((next.x + (x - p0.x) * fx) * 10) / 10,
+      Math.round((next.y + (y - p0.y) * fy) * 10) / 10,
+      ...rest,
+    ];
+    const strokesNext = snap.attached.size
+      ? snap.before.strokes.map((s, i) =>
+          snap.attached.has(i) ? { ...s, points: s.points.map(map), size: s.size * fy } : s
+        )
+      : snap.before.strokes;
+    const present = { strokes: strokesNext, passage: next };
+    presentRef.current = present;
+    dispatch({ type: "set", present });
+  }
+
+  function passageFromDrag(g, [px, py]) {
+    const p0 = g.snap.passage;
+    const bh = baseHRef.current;
+    const w0 = TEXT_W * p0.sx;
+    const h0 = bh * p0.sy;
+    if (g.mode === "move") {
+      return { ...p0, x: p0.x + px - g.start[0], y: p0.y + py - g.start[1] };
+    }
+    if (g.mode === "e" || g.mode === "w") {
+      // 양옆 손잡이: 글자 높이는 그대로, 가로만 늘리기 = 장평
+      const anchorX = g.mode === "e" ? p0.x : p0.x + w0;
+      const w1 = g.mode === "e" ? px - anchorX : anchorX - px;
+      const sx = clamp(w1 / TEXT_W, p0.sy * STRETCH_MIN, p0.sy * STRETCH_MAX);
+      return { ...p0, sx, x: g.mode === "e" ? anchorX : anchorX - TEXT_W * sx };
+    }
+    // 모서리 손잡이: 반대쪽 모서리를 고정하고 가로세로 같은 비율로 키우기
+    const h = HANDLES.find((hd) => hd.key === g.mode);
+    const dirx = h.fx ? 1 : -1;
+    const diry = h.fy ? 1 : -1;
+    const ax = h.fx ? p0.x : p0.x + w0;
+    const ay = h.fy ? p0.y : p0.y + h0;
+    const vx = (px - ax) * dirx;
+    const vy = (py - ay) * diry;
+    const f = clamp((vx * w0 + vy * h0) / (w0 * w0 + h0 * h0), SIZE_MIN / p0.sy, SIZE_MAX / p0.sy);
+    const sx = p0.sx * f;
+    const sy = p0.sy * f;
+    return { x: h.fx ? ax : ax - TEXT_W * sx, y: h.fy ? ay : ay - bh * sy, sx, sy };
+  }
+
+  // world 좌표가 지문 손잡이/지문 위인지
+  function passageHitAt([wx, wy]) {
+    const b = passageBox(presentRef.current.passage, baseHRef.current);
+    const r = (HANDLE_PX + 6) / viewRef.current.z;
+    for (const h of HANDLES) {
+      if (Math.abs(wx - (b.x + h.fx * b.w)) <= r && Math.abs(wy - (b.y + h.fy * b.h)) <= r) return h.key;
+    }
+    if (wx >= b.x && wx <= b.x + b.w && wy >= b.y && wy <= b.y + b.h) return "move";
+    return null;
+  }
+
+  // 패널의 크기·장평 슬라이더 (지문 왼쪽 위 기준)
+  function handleSlider(kind, value) {
+    if (!sliderSnapRef.current) sliderSnapRef.current = passageSnapshot();
+    const snap = sliderSnapRef.current;
+    const cur = presentRef.current.passage;
+    const stretch = cur.sx / cur.sy;
+    const next =
+      kind === "size"
+        ? { ...cur, sy: value, sx: value * stretch }
+        : { ...cur, sx: cur.sy * value };
+    applyPassage(snap, next);
+  }
+
+  function commitSlider() {
+    const snap = sliderSnapRef.current;
+    sliderSnapRef.current = null;
+    if (snap) dispatch({ type: "commit", before: snap.before });
+  }
+
+  function resetPassage() {
+    const snap = passageSnapshot();
+    applyPassage(snap, DEFAULT_PASSAGE);
+    dispatch({ type: "commit", before: snap.before });
+    requestAnimationFrame(fitToPassage);
+  }
 
   // ---- 펜/손가락/마우스 입력 ----
   function toWorld(cx, cy) {
@@ -386,10 +601,11 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   function eraseAt(points) {
     const r = ERASER_RADIUS / viewRef.current.z;
     const cur = presentRef.current;
-    const next = cur.filter((s) => !points.some(([x, y]) => strokeHit(s, x, y, r)));
-    if (next.length !== cur.length) {
-      presentRef.current = next;
-      dispatch({ type: "set", strokes: next });
+    const next = cur.strokes.filter((s) => !points.some(([x, y]) => strokeHit(s, x, y, r)));
+    if (next.length !== cur.strokes.length) {
+      const present = { ...cur, strokes: next };
+      presentRef.current = present;
+      dispatch({ type: "set", present });
     }
   }
 
@@ -418,13 +634,19 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     }
   }
 
+  function pointFromEvent(ev, withPressure) {
+    const p = toWorld(ev.clientX, ev.clientY);
+    if (withPressure) p.push(Math.round((ev.pressure || 0.5) * 100) / 100);
+    return p;
+  }
+
   function startDraw(e) {
-    const p = toWorld(e.clientX, e.clientY);
     const t = toolRef.current;
     if (t === "eraser") {
       gestureRef.current = { kind: "erase", id: e.pointerId, pointerType: e.pointerType, before: presentRef.current, start: Date.now() };
-      eraseAt([p]);
+      eraseAt([toWorld(e.clientX, e.clientY)]);
     } else {
+      const pressure = e.pointerType === "pen";
       gestureRef.current = {
         kind: "draw",
         id: e.pointerId,
@@ -434,7 +656,8 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
           tool: t,
           color: t === "hl" ? hlColor : penColor,
           size: WIDTHS[t][widthIdx[t]],
-          points: [p],
+          ...(pressure ? { pressure: true } : {}),
+          points: [pointFromEvent(e, pressure)],
         },
       };
       requestPaint(false, true);
@@ -446,12 +669,13 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     if (g.kind === "draw") {
       if (keep) dispatch({ type: "add", stroke: g.stroke });
       requestPaint(false, true);
-    } else if (g.kind === "erase") {
+    } else if (g.kind === "erase" || g.kind === "passage") {
       if (keep) {
-        dispatch({ type: "commit", before: g.before });
+        dispatch({ type: "commit", before: g.kind === "erase" ? g.before : g.snap.before });
       } else {
-        presentRef.current = g.before;
-        dispatch({ type: "set", strokes: g.before });
+        const before = g.kind === "erase" ? g.before : g.snap.before;
+        presentRef.current = before;
+        dispatch({ type: "set", present: before });
       }
     }
   }
@@ -471,10 +695,26 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     if (e.pointerType === "pen" && !penModeRef.current) enablePenMode();
     const g = gestureRef.current;
 
+    // 지문 옮기기 도구: 지문이나 손잡이를 잡으면 지문을 옮기거나 키웁니다.
+    if (toolRef.current === "select" && !g && !spaceRef.current && (e.pointerType !== "mouse" || e.button === 0)) {
+      const start = toWorld(e.clientX, e.clientY);
+      const mode = (e.pointerType !== "touch" || touchList().length === 1) && passageHitAt(start);
+      if (mode) {
+        gestureRef.current = { kind: "passage", id: e.pointerId, pointerType: e.pointerType, mode, start, snap: passageSnapshot() };
+        return;
+      }
+    }
+
     if (e.pointerType === "touch") {
       // 펜으로 쓰는 중에 닿은 손바닥은 무시
-      if (g && (g.kind === "draw" || g.kind === "erase") && g.pointerType === "pen") return;
-      const fingerDraws = !penModeRef.current && toolRef.current !== "move";
+      if (g && g.pointerType === "pen" && g.kind !== "pan" && g.kind !== "pinch") return;
+      if (g && g.kind === "passage") {
+        // 지문을 옮기다가 두 번째 손가락이 닿으면 옮긴 데까지 남기고 확대/이동으로 전환
+        finishGesture(g, true);
+        startNavigation();
+        return;
+      }
+      const fingerDraws = !penModeRef.current && (toolRef.current === "pen" || toolRef.current === "hl" || toolRef.current === "eraser");
       if (!fingerDraws) {
         startNavigation();
         return;
@@ -494,7 +734,8 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     // 마우스, 펜
     if (g) return;
     if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 1) return;
-    if (toolRef.current === "move" || spaceRef.current || e.button === 1) {
+    const t = toolRef.current;
+    if (t === "move" || t === "select" || spaceRef.current || e.button === 1) {
       gestureRef.current = { kind: "pan", id: e.pointerId, sx, sy, startView: { ...viewRef.current } };
       return;
     }
@@ -503,7 +744,15 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
 
   function handlePointerMove(e) {
     const ptr = pointersRef.current.get(e.pointerId);
-    if (!ptr) return;
+    if (!ptr) {
+      // 마우스를 지문 위에 올리면 옮기기/크기 조절 커서 표시
+      if (e.pointerType === "mouse" && toolRef.current === "select" && !gestureRef.current) {
+        const hit = passageHitAt(toWorld(e.clientX, e.clientY));
+        const c = hit === "move" ? "move" : hit ? HANDLES.find((h) => h.key === hit).cursor : null;
+        if (c !== hoverCursor) setHoverCursor(c);
+      }
+      return;
+    }
     const [sx, sy] = toScreen(e.clientX, e.clientY);
     ptr.x = sx;
     ptr.y = sy;
@@ -512,18 +761,21 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
 
     if ((g.kind === "draw" || g.kind === "erase") && g.id === e.pointerId) {
       const events = e.nativeEvent.getCoalescedEvents?.() || [];
-      const pts = (events.length ? events : [e.nativeEvent]).map((ev) => toWorld(ev.clientX, ev.clientY));
+      const evs = events.length ? events : [e.nativeEvent];
       if (g.kind === "draw") {
         const list = g.stroke.points;
-        const minGap = 0.6 / viewRef.current.z;
-        for (const p of pts) {
+        const minGap = 0.5 / viewRef.current.z;
+        for (const ev of evs) {
+          const p = pointFromEvent(ev, !!g.stroke.pressure);
           const last = list[list.length - 1];
           if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= minGap) list.push(p);
         }
         requestPaint(false, true);
       } else {
-        eraseAt(pts);
+        eraseAt(evs.map((ev) => toWorld(ev.clientX, ev.clientY)));
       }
+    } else if (g.kind === "passage" && g.id === e.pointerId) {
+      applyPassage(g.snap, passageFromDrag(g, toWorld(e.clientX, e.clientY)));
     } else if (g.kind === "pan" && g.id === e.pointerId) {
       setView({ x: g.startView.x + (sx - g.sx), y: g.startView.y + (sy - g.sy), z: g.startView.z });
     } else if (g.kind === "pinch" && g.ids.includes(e.pointerId)) {
@@ -548,11 +800,12 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     const g = gestureRef.current;
     if (!g || !ptr) return;
 
-    if ((g.kind === "draw" || g.kind === "erase") && g.id === e.pointerId) {
+    if ((g.kind === "draw" || g.kind === "erase" || g.kind === "passage") && g.id === e.pointerId) {
       finishGesture(g, true);
     } else if ((g.kind === "pan" && g.id === e.pointerId) || (g.kind === "pinch" && g.ids.includes(e.pointerId))) {
       if (ptr.type === "touch") {
-        const fingerDraws = !penModeRef.current && toolRef.current !== "move";
+        const t = toolRef.current;
+        const fingerDraws = !penModeRef.current && (t === "pen" || t === "hl" || t === "eraser");
         // 손가락으로 그리는 모드에서는 남은 손가락이 갑자기 그리지 않도록 모두 뗄 때까지 기다립니다.
         if (fingerDraws && g.kind === "pinch") {
           gestureRef.current = touchList().length ? { kind: "wait" } : null;
@@ -592,22 +845,22 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     };
   }, [setView, zoomAt]);
 
-  // 단축키: H 이동, P 펜, M 형광펜, E 지우개, 스페이스+끌기 이동, Ctrl+Z 되돌리기
+  // 단축키: H 이동, V 지문 옮기기, P 펜, M 형광펜, E 지우개, 스페이스+끌기 이동, Ctrl+Z 되돌리기
   useEffect(() => {
     const isTyping = (e) => {
       const t = e.target;
-      return t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+      return t && ((t.tagName === "INPUT" && t.type !== "range" && t.type !== "checkbox") || t.tagName === "TEXTAREA" || t.isContentEditable);
     };
     const onKeyDown = (e) => {
       if (isTyping(e)) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        dispatch({ type: e.shiftKey ? "redo" : "undo" });
+        undoRedoRef.current(e.shiftKey ? "redo" : "undo");
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
         e.preventDefault();
-        dispatch({ type: "redo" });
+        undoRedoRef.current("redo");
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -636,9 +889,17 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     };
   }, []);
 
+  // 슬라이더를 움직이던 중이면 그 변경을 먼저 기록한 뒤 되돌리기/다시하기
+  function undoRedo(type) {
+    commitSlider();
+    dispatch({ type });
+  }
+  const undoRedoRef = useRef(undoRedo);
+  undoRedoRef.current = undoRedo;
+
   function handleClear() {
     setMenuOpen(false);
-    if (!board.present.length) return;
+    if (!strokes.length) return;
     if (!window.confirm("필기를 모두 지울까요? (지문은 그대로 남아요)")) return;
     dispatch({ type: "clear" });
   }
@@ -657,21 +918,62 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   }
 
   const drawingTool = tool === "pen" || tool === "hl";
+  const hasPanel = drawingTool || tool === "select";
   const color = tool === "hl" ? hlColor : penColor;
   const setColor = tool === "hl" ? setHlColor : setPenColor;
   const quick = tool === "hl" ? HL_QUICK : PEN_QUICK;
+  const z = zoomPct / 100;
+  const handleSize = HANDLE_PX / z;
+  const stretchPct = Math.round((passage.sx / passage.sy) * 100);
+  const sizePct = Math.round(passage.sy * 100);
 
   const cursor =
-    tool === "move" || spaceDown ? "grab" : tool === "eraser" ? ERASER_CURSOR : "crosshair";
+    tool === "move" || spaceDown
+      ? "grab"
+      : tool === "select"
+        ? hoverCursor || "default"
+        : tool === "eraser"
+          ? ERASER_CURSOR
+          : "crosshair";
 
   return (
     <div className="wbx" ref={rootRef}>
       {/* 종이 + 지문 (화면 이동/확대에 맞춰 통째로 움직임) */}
       <div className="wbx-paper" ref={paperRef} style={{ width: PAPER_W, height: paperH }}>
-        <div ref={passageRef} className="wbx-passage" style={{ left: MARGIN_X, top: PASSAGE_TOP, width: TEXT_W }}>
+        <div
+          ref={passageRef}
+          className="wbx-passage"
+          style={{
+            left: passage.x,
+            top: passage.y,
+            width: TEXT_W,
+            transform: `scale(${passage.sx}, ${passage.sy})`,
+          }}
+        >
           <h2 className="wbx-title">{title}</h2>
           <div className="wbx-text">{text}</div>
         </div>
+        {tool === "select" && (
+          <div
+            className="wbx-sel"
+            style={{ left: box.x, top: box.y, width: box.w, height: box.h, borderWidth: 1.5 / z }}
+          >
+            {HANDLES.map((h) => (
+              <span
+                key={h.key}
+                className="wbx-handle"
+                style={{
+                  width: handleSize,
+                  height: handleSize,
+                  borderWidth: 1.5 / z,
+                  borderRadius: 3 / z,
+                  left: h.fx * box.w - handleSize / 2,
+                  top: h.fy * box.h - handleSize / 2,
+                }}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
       <canvas ref={mainCanvasRef} className="wbx-canvas" />
@@ -722,7 +1024,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
               </span>
             </button>
             <div className="wbx-menu-sep" />
-            <button type="button" className="wbx-menu-item danger" disabled={!board.present.length} onClick={handleClear}>
+            <button type="button" className="wbx-menu-item danger" disabled={!strokes.length} onClick={handleClear}>
               <TrashIcon /> 필기 전체 지우기
             </button>
           </div>
@@ -746,70 +1048,130 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
         ))}
       </div>
 
-      {/* 왼쪽: 색/굵기 패널 (펜, 형광펜일 때) */}
-      {drawingTool &&
+      {/* 왼쪽: 색·굵기 패널 (펜, 형광펜) / 지문 크기·장평 패널 (지문 옮기기) */}
+      {hasPanel &&
         (panelHidden ? (
           <button
             type="button"
             className="wbx-island wbx-panel-show"
-            aria-label="색·굵기 패널 열기"
+            aria-label="패널 열기"
             onClick={() => setPanel(false)}
           >
             <PaletteIcon />
-            <span className="wbx-panel-show-dot" style={{ background: color }} />
+            {drawingTool && <span className="wbx-panel-show-dot" style={{ background: color }} />}
           </button>
         ) : (
           <div className="wbx-island wbx-panel" onPointerDown={(e) => e.stopPropagation()}>
             <div className="wbx-panel-head">
               <span className="wbx-label" style={{ margin: 0 }}>
-                {tool === "hl" ? "형광펜 색" : "획 색"}
+                {tool === "select" ? "지문" : tool === "hl" ? "형광펜 색" : "획 색"}
               </span>
               <button type="button" className="wbx-hide-btn" aria-label="패널 숨기기" onClick={() => setPanel(true)}>
                 <ChevronLeftIcon /> 숨기기
               </button>
             </div>
-            <div className="wbx-color-row">
-              {quick.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  className={`wbx-swatch${color.toLowerCase() === c ? " active" : ""}`}
-                  style={{ background: c }}
-                  aria-label={c}
-                  onClick={() => setColor(c)}
+
+            {tool === "select" ? (
+              <>
+                <p className="wbx-panel-hint">지문을 끌어서 옮기세요. 모서리 손잡이는 크기, 양옆 손잡이는 장평이에요.</p>
+                <div className="wbx-label">
+                  크기 <span className="wbx-value">{sizePct}%</span>
+                </div>
+                <input
+                  type="range"
+                  className="wbx-range"
+                  min={SIZE_MIN * 100}
+                  max={SIZE_MAX * 100}
+                  step={5}
+                  value={sizePct}
+                  aria-label="지문 크기"
+                  onChange={(e) => handleSlider("size", Number(e.target.value) / 100)}
+                  onPointerUp={commitSlider}
+                  onKeyUp={commitSlider}
+                  onBlur={commitSlider}
                 />
-              ))}
-              <span className="wbx-divider" />
-              <button
-                type="button"
-                className={`wbx-swatch wbx-swatch-current${pickerOpen ? " active" : ""}`}
-                style={{ background: color }}
-                aria-label="다른 색 고르기"
-                title="다른 색 고르기"
-                onClick={() => setPickerOpen((o) => !o)}
-              />
-            </div>
-
-            <div className="wbx-label">획 굵기</div>
-            <div className="wbx-color-row">
-              {WIDTH_LABELS.map((label, i) => (
+                <div className="wbx-label">
+                  장평 <span className="wbx-value">{stretchPct}%</span>
+                </div>
+                <input
+                  type="range"
+                  className="wbx-range"
+                  min={STRETCH_MIN * 100}
+                  max={STRETCH_MAX * 100}
+                  step={5}
+                  value={stretchPct}
+                  aria-label="지문 장평"
+                  onChange={(e) => handleSlider("stretch", Number(e.target.value) / 100)}
+                  onPointerUp={commitSlider}
+                  onKeyUp={commitSlider}
+                  onBlur={commitSlider}
+                />
+                <label className="wbx-check">
+                  <input
+                    type="checkbox"
+                    checked={moveNotes}
+                    onChange={(e) => {
+                      setMoveNotes(e.target.checked);
+                      savePrefs({ moveNotes: e.target.checked });
+                    }}
+                  />
+                  지문 위 필기도 함께 움직이기
+                </label>
                 <button
-                  key={label}
                   type="button"
-                  className={`wbx-option${widthIdx[tool] === i ? " active" : ""}`}
-                  title={label}
-                  aria-label={label}
-                  onClick={() => setWidthIdx((prev) => ({ ...prev, [tool]: i }))}
+                  className="wbx-text-btn"
+                  disabled={isDefaultPassage(passage)}
+                  onClick={resetPassage}
                 >
-                  <StrokeWidthIcon width={WIDTH_ICON[i]} />
+                  원래 위치·크기로
                 </button>
-              ))}
-            </div>
+              </>
+            ) : (
+              <>
+                <div className="wbx-color-row">
+                  {quick.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`wbx-swatch${color.toLowerCase() === c ? " active" : ""}`}
+                      style={{ background: c }}
+                      aria-label={c}
+                      onClick={() => setColor(c)}
+                    />
+                  ))}
+                  <span className="wbx-divider" />
+                  <button
+                    type="button"
+                    className={`wbx-swatch wbx-swatch-current${pickerOpen ? " active" : ""}`}
+                    style={{ background: color }}
+                    aria-label="다른 색 고르기"
+                    title="다른 색 고르기"
+                    onClick={() => setPickerOpen((o) => !o)}
+                  />
+                </div>
 
-            {pickerOpen && (
-              <div className="wbx-island wbx-picker-pop">
-                <WhiteboardColorPicker color={color} onChange={setColor} shadeIndex={tool === "hl" ? 2 : 4} />
-              </div>
+                <div className="wbx-label">획 굵기</div>
+                <div className="wbx-color-row">
+                  {WIDTH_LABELS.map((label, i) => (
+                    <button
+                      key={label}
+                      type="button"
+                      className={`wbx-option${widthIdx[tool] === i ? " active" : ""}`}
+                      title={label}
+                      aria-label={label}
+                      onClick={() => setWidthIdx((prev) => ({ ...prev, [tool]: i }))}
+                    >
+                      <StrokeWidthIcon width={WIDTH_ICON[i]} />
+                    </button>
+                  ))}
+                </div>
+
+                {pickerOpen && (
+                  <div className="wbx-island wbx-picker-pop">
+                    <WhiteboardColorPicker color={color} onChange={setColor} shadeIndex={tool === "hl" ? 2 : 4} />
+                  </div>
+                )}
+              </>
             )}
           </div>
         ))}
@@ -841,7 +1203,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
             className="wbx-icon-btn"
             aria-label="되돌리기"
             disabled={!board.past.length}
-            onClick={() => dispatch({ type: "undo" })}
+            onClick={() => undoRedo("undo")}
           >
             <UndoIcon />
           </button>
@@ -850,7 +1212,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
             className="wbx-icon-btn"
             aria-label="다시하기"
             disabled={!board.future.length}
-            onClick={() => dispatch({ type: "redo" })}
+            onClick={() => undoRedo("redo")}
           >
             <RedoIcon />
           </button>
