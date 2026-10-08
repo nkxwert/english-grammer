@@ -136,8 +136,9 @@ function boardReducer(state, action) {
   }
 }
 
-// ---- 펜 선 모양: Excalidraw와 같은 perfect-freehand를 Excalidraw 기본값(smoothing·streamline 0.5)으로
-// 쓰되, 필압은 끈 상태처럼 굵기가 일정한 선으로 그립니다.
+// ---- 펜 선 모양: Excalidraw와 같은 perfect-freehand로, 필압은 끈 상태처럼 굵기가 일정한 선을 그립니다.
+// streamline(펜을 따라가는 느슨함)은 Excalidraw 기본값 0.5보다 낮춥니다. 0.5면 빠르게 쓸 때 모서리가
+// 깎여 글자가 뭉개지고, 0.25 정도면 글자 모양은 살면서 손떨림도 거의 안 보입니다.
 function strokeOutline(s, last) {
   return getStroke(
     s.points.map((p) => [p[0], p[1]]),
@@ -145,7 +146,7 @@ function strokeOutline(s, last) {
       size: s.size,
       thinning: 0,
       smoothing: 0.5,
-      streamline: 0.5,
+      streamline: 0.25,
       simulatePressure: false,
       start: { cap: true },
       end: { cap: true },
