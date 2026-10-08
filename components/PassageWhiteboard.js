@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import Link from "next/link";
-import { getStrokePoints } from "perfect-freehand";
+import { LaserPointer } from "@/lib/laserPointer";
 import { loadBoard, saveBoard, loadPrefs, savePrefs } from "@/lib/whiteboardStorage";
 import WhiteboardColorPicker from "@/components/WhiteboardColorPicker";
 import {
@@ -136,40 +136,30 @@ function boardReducer(state, action) {
   }
 }
 
-// ---- 펜 선 모양: 굵기가 일정한 선 (Excalidraw에서 필압을 끈 상태처럼)
-// 1) perfect-freehand의 getStrokePoints로 펜 경로만 부드럽게 다듬고 (streamline 0.25: 0.5면 빠르게 쓸 때
-//    모서리가 깎여 글자가 뭉개짐)
-// 2) 선 굵기의 절반보다 가까운 점은 건너뛰어 손떨림과 꺾이는 곳의 작은 고리를 없앤 뒤
-// 3) 가운데 선을 둥근 이음/끝으로 일정한 굵기로 그립니다.
-// 외곽선을 계산해 채우는 방식(getStroke)은 ㅅ처럼 급하게 꺾이는 곳에 동그란 덩어리가 생겨서 쓰지 않습니다.
-function strokeCenterline(s, last) {
-  const pts = getStrokePoints(s.points.map((p) => [p[0], p[1]]), { size: s.size, streamline: 0.25, last }).map(
-    (sp) => sp.point
-  );
-  if (pts.length < 3) return pts.length ? pts : s.points;
-  const minGap = s.size * 0.5;
-  const out = [pts[0]];
-  for (let i = 1; i < pts.length; i++) {
-    const l = out[out.length - 1];
-    if (i === pts.length - 1 || Math.hypot(pts[i][0] - l[0], pts[i][1] - l[1]) >= minGap) out.push(pts[i]);
-  }
-  return out;
+// ---- 펜 선 모양: Excalidraw에서 pressure를 끈 상태(굵기 일정)와 같은 계산(lib/laserPointer.js)으로
+// 외곽선을 만들고 채웁니다. 펜을 따라가는 느슨함(streamline)도 Excalidraw와 같게 펜·손가락 0.2, 마우스 0.5.
+const STREAMLINE = { pen: 0.2, mouse: 0.5 };
+
+function strokeOutline(s) {
+  const lp = new LaserPointer({ size: s.size / 2, streamline: s.sl ?? STREAMLINE.pen });
+  for (const p of s.points) lp.addPoint([p[0], p[1], 1]);
+  return lp.getStrokeOutline();
 }
 
-function centerlineToPath(pts) {
+// Excalidraw의 getSvgPathFromStroke와 같은 방식: 외곽선 점들 사이를 중간점 기준 곡선으로 잇기
+function outlineToPath(pts) {
   const path = new Path2D();
+  if (!pts.length) return path;
   path.moveTo(pts[0][0], pts[0][1]);
-  if (pts.length === 1) {
-    path.lineTo(pts[0][0] + 0.01, pts[0][1]); // 점 하나: 둥근 끝으로 동그란 점이 찍힘
-    return path;
-  }
-  for (let i = 1; i < pts.length - 1; i++) {
+  for (let i = 0; i < pts.length - 1; i++) {
     const [x0, y0] = pts[i];
     const [x1, y1] = pts[i + 1];
     path.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2);
   }
-  const last = pts[pts.length - 1];
-  path.lineTo(last[0], last[1]);
+  const [lx, ly] = pts[pts.length - 1];
+  path.quadraticCurveTo(lx, ly, (lx + pts[0][0]) / 2, (ly + pts[0][1]) / 2);
+  path.lineTo(pts[0][0], pts[0][1]);
+  path.closePath();
   return path;
 }
 
@@ -179,17 +169,13 @@ function drawStroke(ctx, s, live = false) {
   if (!s.points.length) return;
   let path = live ? null : pathCache.get(s);
   if (!path) {
-    path = centerlineToPath(strokeCenterline(s, !live));
+    path = outlineToPath(strokeOutline(s));
     if (!live) pathCache.set(s, path);
   }
   ctx.save();
-  // 형광펜은 한 획을 한 번에 칠해서, 획이 자기 자신과 겹친 곳도 더 진해지지 않습니다.
   ctx.globalAlpha = s.tool === "hl" ? 0.4 : 1;
-  ctx.strokeStyle = s.color;
-  ctx.lineWidth = s.size;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.stroke(path);
+  ctx.fillStyle = s.color;
+  ctx.fill(path);
   ctx.restore();
 }
 
@@ -656,6 +642,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
           tool: t,
           color: t === "hl" ? hlColor : penColor,
           size: WIDTHS[t][widthIdx[t]],
+          sl: e.pointerType === "mouse" ? STREAMLINE.mouse : STREAMLINE.pen,
           points: [toWorld(e.clientX, e.clientY)],
         },
       };
@@ -760,12 +747,12 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
 
     if ((g.kind === "draw" || g.kind === "erase") && g.id === e.pointerId) {
       if (g.kind === "draw") {
-        // Excalidraw처럼 화면이 갱신될 때 한 번씩만 점을 받습니다. 펜이 보내는 촘촘한 점
-        // (getCoalescedEvents)까지 다 쓰면 펜 끝의 미세한 떨림이 그대로 남아 선이 우글우글해집니다.
+        // Excalidraw처럼 화면이 갱신될 때 한 번씩만 점을 받고(촘촘한 getCoalescedEvents는 쓰지 않음),
+        // 바로 앞 점과 똑같은 점만 버립니다.
         const list = g.stroke.points;
         const p = toWorld(e.clientX, e.clientY);
         const last = list[list.length - 1];
-        if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= 1 / viewRef.current.z) list.push(p);
+        if (p[0] !== last[0] || p[1] !== last[1]) list.push(p);
         requestPaint(false, true);
       } else {
         // 지우개는 빨리 문질러도 빠짐없이 지우도록 촘촘한 점까지 씁니다.
