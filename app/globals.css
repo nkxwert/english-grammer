@@ -378,6 +378,20 @@ th {
 
 .wbx-passage {
   position: absolute;
+  transform-origin: 0 0;
+}
+
+/* 지문 옮기기 도구: 지문 테두리와 손잡이 (굵기는 확대 배율에 맞춰 코드에서 지정) */
+.wbx-sel {
+  position: absolute;
+  border: 1.5px solid var(--wbx-primary);
+  pointer-events: none;
+}
+
+.wbx-handle {
+  position: absolute;
+  background: #fff;
+  border: 1.5px solid var(--wbx-primary);
 }
 
 .wbx-title {
@@ -754,6 +768,57 @@ th {
     right: 12px;
     max-width: none;
   }
+}
+
+.wbx-panel-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--wbx-muted);
+  margin: 0 0 4px;
+}
+
+.wbx-value {
+  float: right;
+  color: var(--wbx-ink);
+}
+
+.wbx-range {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--wbx-primary);
+}
+
+.wbx-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wbx-check input {
+  accent-color: var(--wbx-primary);
+}
+
+.wbx-text-btn {
+  width: 100%;
+  margin-top: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--wbx-border);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.wbx-text-btn:hover:not(:disabled) {
+  background: #f1f0ff;
+}
+
+.wbx-text-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 /* 지문 고르기 목록 */
