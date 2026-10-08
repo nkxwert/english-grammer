@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { callAI } from "@/lib/aiClient";
+import { parseAiJson } from "@/lib/aiJson";
 
 // Vercel 서버리스 함수의 기본 실행 제한은 10초라서, 지문이 여러 개고 문제
 // 개수가 많으면 AI 응답이 그보다 오래 걸려 502(Bad Gateway)로 끊겼습니다.
@@ -8,7 +9,7 @@ export const maxDuration = 60;
 
 export async function POST(request) {
   try {
-    const { passages, summaryCount, findWordCount, conditionCount } = await request.json();
+    const { passages, summaryCount, findWordCount, conditionCount, customInstruction } = await request.json();
 
     const cleanPassages = Array.isArray(passages)
       ? passages.map((p) => String(p || "").trim()).filter(Boolean).slice(0, 5)
@@ -115,7 +116,12 @@ ${cCount}개 만드세요. 개수가 0인 유형은 빈 배열 []로 응답하�
       .map((p, i) => `지문 ${i + 1}:\n${p}`)
       .join("\n\n");
 
-    const userPrompt = `${passagesText}\n\nsummary ${sCount}개, findword ${fCount}개, condition ${cCount}개 (지문 ${cleanPassages.length}개에 최대한 고르게 분산)`;
+    const extra = typeof customInstruction === "string" ? customInstruction.trim().slice(0, 1000) : "";
+    const extraBlock = extra
+      ? `\n\n[출제자의 추가 요청사항 - 문제 선정/난이도/초점에 반영하되, 위에서 정한 JSON 형식과 개수 규칙, (A) 표시 규칙은 반드시 지키세요]\n${extra}`
+      : "";
+
+    const userPrompt = `${passagesText}\n\nsummary ${sCount}개, findword ${fCount}개, condition ${cCount}개 (지문 ${cleanPassages.length}개에 최대한 고르게 분산)${extraBlock}`;
 
     const totalCount = sCount + fCount + cCount;
 
@@ -131,15 +137,14 @@ ${cCount}개 만드세요. 개수가 0인 유형은 빈 배열 []로 응답하�
 
     const rawText = await callAI(systemPrompt, userPrompt, { maxTokens });
 
-    const cleaned = rawText.replace(/```json|```/g, "").trim();
-
-    let parsed;
-    try {
-      parsed = JSON.parse(cleaned);
-    } catch (parseErr) {
-      console.error("JSON parse failed:", cleaned);
+    const parsed = parseAiJson(rawText);
+    if (!parsed) {
+      console.error("JSON parse failed:", rawText);
       return NextResponse.json(
-        { error: "생성 결과를 해석하지 못했습니다.", raw: cleaned },
+        {
+          error: "생성 결과를 해석하지 못했습니다. 문제 개수를 줄여서 다시 시도해보세요.",
+          raw: String(rawText || "").slice(-500),
+        },
         { status: 502 }
       );
     }
@@ -165,7 +170,8 @@ ${cCount}개 만드세요. 개수가 0인 유형은 빈 배열 []로 응답하�
             const validBlanks = it.blanks
               .filter((b) => b && b.marker && b.answer)
               .map((b) => ({
-                marker: String(b.marker).toUpperCase().trim(),
+                // "(A)", " a " 처럼 와도 대문자 한 글자로 정리합니다.
+                marker: (String(b.marker).toUpperCase().match(/[A-Z]/) || [""])[0],
                 answer: String(b.answer).trim(),
                 conditions: Array.isArray(b.conditions)
                   ? b.conditions.map((c) => String(c).trim()).filter(Boolean)
@@ -180,7 +186,9 @@ ${cCount}개 만드세요. 개수가 0인 유형은 빈 배열 []로 응답하�
                 korean: typeof b.korean === "string" ? b.korean.trim() : "",
                 answerLine: b.answerLine === true,
               }))
-              .filter((b) => new RegExp(`\\(${escapeRegExp(b.marker)}\\)`).test(summaryText));
+              .filter((b) => b.marker && new RegExp(`\\(${escapeRegExp(b.marker)}\\)`).test(summaryText))
+              // 같은 마커가 두 번 오면 첫 번째만 사용
+              .filter((b, i, arr) => arr.findIndex((x) => x.marker === b.marker) === i);
             return {
               passage: String(it.passage).trim(),
               layout: it.layout === "table" ? "table" : "paragraph",

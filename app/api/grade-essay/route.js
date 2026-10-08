@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { callAI } from "@/lib/aiClient";
 import { checkHardConstraints } from "@/lib/blankRules";
+import { parseAiJson, normalizeFeedback } from "@/lib/aiJson";
 
 export const maxDuration = 60;
 
@@ -89,16 +90,18 @@ ${korean ? "- 우리말의 의미를 정확히 전달했는가\n" : ""}- "글에
   "explanation": "의미가 맞는지, 조건을 지켰는지 한국어로 구체적으로 설명 (2~4문장)",
   "suggestion": "틀렸다면 올바른 답안 예시. 맞았다면 빈 문자열"
 }`;
-  const userPrompt = `앞부분: ${before || "(없음)"}\n한국어(영작할 부분): ${korean}\n뒷부분: ${after || "(없음)"}\n조건:\n${conditions.map((c) => `- ${c}`).join("\n")}\n${wordBank && wordBank.length ? `<보기> (모두 사용해야 함): ${wordBank.join(", ")}\n` : ""}모범 답안(참고용): ${answer}\n학생 답안: ${studentAnswer}`;
+  const userPrompt = `앞부분: ${before || "(없음)"}\n한국어(영작할 부분): ${korean}\n뒷부분: ${after || "(없음)"}\n조건:\n${(conditions || []).map((c) => `- ${c}`).join("\n") || "- (없음)"}\n${Array.isArray(wordBank) && wordBank.length ? `<보기> (모두 사용해야 함): ${wordBank.join(", ")}\n` : ""}모범 답안(참고용): ${answer}\n학생 답안: ${studentAnswer}`;
   return { systemPrompt, userPrompt };
 }
 
 export async function POST(request) {
   try {
     const body = await request.json();
-    const { type, studentAnswer } = body;
+    const { type } = body;
+    const studentAnswer = String(body.studentAnswer || "").trim().slice(0, 1500);
+    body.studentAnswer = studentAnswer;
 
-    if (!type || !studentAnswer) {
+    if (!["summary", "findword", "condition"].includes(type) || !studentAnswer) {
       return NextResponse.json({ error: "필수 항목이 누락되었습니다." }, { status: 400 });
     }
 
@@ -124,25 +127,14 @@ export async function POST(request) {
     }
 
     const { systemPrompt, userPrompt } = buildPrompt(type, body);
-    const rawText = await callAI(systemPrompt, userPrompt, { maxTokens: 500 });
-    const cleaned = rawText.replace(/```json|```/g, "").trim();
-
-    let feedback;
-    try {
-      feedback = JSON.parse(cleaned);
-    } catch (parseErr) {
-      console.error("JSON parse failed:", cleaned);
-      return NextResponse.json({ error: "채점 결과를 해석하지 못했습니다.", raw: cleaned }, { status: 502 });
+    const rawText = await callAI(systemPrompt, userPrompt, { maxTokens: 900 });
+    const feedback = parseAiJson(rawText);
+    if (!feedback) {
+      console.error("JSON parse failed:", rawText);
+      return NextResponse.json({ error: "채점 결과를 해석하지 못했습니다.", raw: rawText }, { status: 502 });
     }
 
-    const score = Math.max(0, Math.min(10, Math.round(Number(feedback.score) || 0)));
-
-    return NextResponse.json({
-      score,
-      isCorrect: !!feedback.isCorrect,
-      explanation: feedback.explanation || "",
-      suggestion: feedback.suggestion || "",
-    });
+    return NextResponse.json(normalizeFeedback(feedback));
   } catch (err) {
     console.error(err);
     return NextResponse.json(

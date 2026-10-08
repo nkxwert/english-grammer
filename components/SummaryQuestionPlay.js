@@ -18,8 +18,14 @@ export default function SummaryQuestionPlay({ question, value, onChange, disable
   );
   const combinedConditions = [...manualLines, ...buildRuleLines(blanks)];
 
+  // 정상 채점이 끝난 빈칸만 잠그고, 채점 오류가 난 빈칸은 다시 고쳐서 채점할 수 있게 둡니다.
+  const lockedFor = (blankId) => {
+    const r = result?.perBlank?.[blankId];
+    return disabled || (!!r && !r.error);
+  };
+
   const borderFor = (blankId) =>
-    result?.perBlank?.[blankId]
+    result?.perBlank?.[blankId] && !result.perBlank[blankId].error
       ? result.perBlank[blankId].isCorrect
         ? "var(--good)"
         : "var(--bad)"
@@ -41,7 +47,7 @@ export default function SummaryQuestionPlay({ question, value, onChange, disable
         type="text"
         value={answers[part.id] || ""}
         onChange={(e) => onChange(part.id, e.target.value)}
-        disabled={disabled}
+        disabled={lockedFor(part.id)}
         style={{
           width: Math.max(90, String(part.answer || "").length * 10 + 30),
           maxWidth: "100%",
@@ -97,7 +103,7 @@ export default function SummaryQuestionPlay({ question, value, onChange, disable
             type="text"
             value={answers[b.id] || ""}
             onChange={(e) => onChange(b.id, e.target.value)}
-            disabled={disabled}
+            disabled={lockedFor(b.id)}
             placeholder="영어로 작성하세요"
             style={{ flex: 1, borderColor: borderFor(b.id) }}
           />

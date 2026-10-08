@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { collection, getDocs, orderBy, query } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { withTimeout } from "@/lib/withTimeout";
 
 export default function PassagePicker({ onSelect }) {
   const [open, setOpen] = useState(false);
@@ -13,11 +14,12 @@ export default function PassagePicker({ onSelect }) {
   async function handleToggle() {
     const willOpen = !open;
     setOpen(willOpen);
-    if (!willOpen || passages !== null) return; // 이미 불러왔으면 재사용
+    if (!willOpen) return;
+    // 열 때마다 새로 불러옵니다 (방금 "즐겨찾기에 저장"한 지문도 바로 보이도록).
     setLoading(true);
     setError("");
     try {
-      const snap = await getDocs(query(collection(db, "passages"), orderBy("title")));
+      const snap = await withTimeout(getDocs(query(collection(db, "passages"), orderBy("title"))));
       setPassages(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     } catch (err) {
       setError("불러오지 못했습니다: " + err.message);
@@ -54,7 +56,7 @@ export default function PassagePicker({ onSelect }) {
               boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
             }}
           >
-            {loading && <p className="muted" style={{ padding: 10, margin: 0 }}>불러오는 중...</p>}
+            {loading && passages === null && <p className="muted" style={{ padding: 10, margin: 0 }}>불러오는 중...</p>}
             {error && <p className="error-text" style={{ padding: 10, margin: 0 }}>{error}</p>}
             {passages && passages.length === 0 && (
               <p className="muted" style={{ padding: 10, margin: 0 }}>

@@ -17,10 +17,11 @@ function shuffle(arr) {
 // question.words: [{ answer, boxWord }]
 export default function OrderQuestionPlay({ question, value, onChange, disabled, result, showHint }) {
   const shuffledBoxWords = useMemo(
-    () => shuffle(question.words.map((w) => w.boxWord)),
+    () => shuffle((question.words || []).map((w) => w.boxWord || w.answer)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [question.id]
   );
-  const hasTransform = question.words.some((w) => w.boxWord !== w.answer);
+  const hasTransform = (question.words || []).some((w) => w.boxWord !== w.answer);
 
   return (
     <div>

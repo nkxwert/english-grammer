@@ -5,6 +5,7 @@ import { collection, getDocs, orderBy, query } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAdminAuth } from "@/lib/useAdminAuth";
 import AdminTopbar from "@/components/AdminTopbar";
+import { withTimeout } from "@/lib/withTimeout";
 import { normalizeLesson } from "@/lib/normalizeLesson";
 import { lookupQuestion } from "@/lib/lookupQuestion";
 import { buildDateGroups, formatTime } from "@/lib/submissionHelpers";
@@ -32,24 +33,28 @@ export default function AllSubmissions() {
   const [selectedLessonIds, setSelectedLessonIds] = useState(new Set()); // 비어있으면 "전체"
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  // 제출 기록이 수천 건이 되면 한 번에 다 그리느라 화면이 굳어서, 100건씩 나눠 보여줍니다.
+  const PAGE_SIZE = 100;
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
+  const uid = user ? user.uid : null;
   useEffect(() => {
-    if (!user) return;
+    if (!uid) return;
     loadAll();
-  }, [user]);
+  }, [uid]);
 
   async function loadAll() {
     setLoading(true);
     setLoadError("");
     try {
-      const lessonsSnap = await getDocs(query(collection(db, "lessons"), orderBy("createdAt", "desc")));
+      const lessonsSnap = await withTimeout(getDocs(query(collection(db, "lessons"), orderBy("createdAt", "desc"))), 20000);
       const lessonList = lessonsSnap.docs.map((d) => normalizeLesson(d.id, d.data()));
       setLessons(lessonList);
       setLessonMap(Object.fromEntries(lessonList.map((l) => [l.id, l])));
 
       // 수업별로 필터링하지 않고 전체를 한 번에 가져온 뒤 화면에서 필터링합니다.
       // (필터를 바꿀 때마다 다시 불러올 필요 없이 즉시 반영되도록)
-      const subsSnap = await getDocs(collection(db, "submissions"));
+      const subsSnap = await withTimeout(getDocs(collection(db, "submissions")), 30000);
       const subs = subsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
       subs.sort((a, b) => (b.submittedAt?.toMillis?.() ?? 0) - (a.submittedAt?.toMillis?.() ?? 0));
       setSubmissions(subs);
@@ -88,8 +93,8 @@ export default function AllSubmissions() {
       if (toMs !== null && (ms === undefined || ms > toMs)) return false;
 
       if (searchLower) {
-        const name = (s.studentName || "").toLowerCase();
-        const number = (s.studentNumber || "").toLowerCase();
+        const name = String(s.studentName ?? "").toLowerCase();
+        const number = String(s.studentNumber ?? "").toLowerCase();
         if (!name.includes(searchLower) && !number.includes(searchLower)) return false;
       }
 
@@ -97,7 +102,14 @@ export default function AllSubmissions() {
     });
   }, [submissions, selectedLessonIds, dateFrom, dateTo, search]);
 
-  const dateGroups = useMemo(() => buildDateGroups(filteredSubmissions), [filteredSubmissions]);
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [selectedLessonIds, dateFrom, dateTo, search]);
+
+  const dateGroups = useMemo(
+    () => buildDateGroups(filteredSubmissions.slice(0, visibleCount)),
+    [filteredSubmissions, visibleCount]
+  );
 
   if (user === undefined) {
     return (
@@ -263,7 +275,7 @@ export default function AllSubmissions() {
                           <span className="muted" style={{ fontSize: 12 }}>
                             {formatTime(s.submittedAt)}
                           </span>
-                          <div className={`score ${s.aiFeedback?.isCorrect ? "correct" : "incorrect"}`}>
+                          <div className={`score ${s.aiFeedback?.isCorrect === true ? "correct" : "incorrect"}`}>
                             {s.aiFeedback?.score ?? "-"}/10
                           </div>
                         </div>
@@ -277,18 +289,29 @@ export default function AllSubmissions() {
                       </div>
 
                       <p className="muted" style={{ marginTop: 8, marginBottom: 2 }}>
-                        {q.label}
+                        {s.questionLabel || q.label}
                       </p>
                       <p style={{ margin: 0 }}>{s.studentAnswer}</p>
 
                       <p className="muted" style={{ marginTop: 8, marginBottom: 0, fontSize: 13 }}>
-                        {s.aiFeedback?.isCorrect ? "정답" : "재검토 필요"}
+                        {s.aiFeedback?.isCorrect === true ? "정답" : "재검토 필요"}
                       </p>
                     </div>
                   );
                 })}
               </div>
             ))
+          )}
+          {filteredSubmissions.length > visibleCount && (
+            <div style={{ textAlign: "center", marginTop: 8 }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setVisibleCount((n) => n + PAGE_SIZE)}
+              >
+                더 보기 ({visibleCount}/{filteredSubmissions.length})
+              </button>
+            </div>
           )}
         </div>
       )}

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
+import { copyText } from "@/lib/copyText";
 
 export default function GlobalError({ error, reset }) {
   const [copied, setCopied] = useState(false);
@@ -22,12 +23,11 @@ export default function GlobalError({ error, reset }) {
       .filter(Boolean)
       .join("\n");
 
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      });
-    }
+    copyText(text).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
   }
 
   return (

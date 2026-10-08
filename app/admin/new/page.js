@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { addDoc, collection, serverTimestamp } from "firebase/firestore";
+import { useRef, useState } from "react";
+import { collection, doc, serverTimestamp, setDoc } from "firebase/firestore";
+import { withTimeout, isTimeoutError } from "@/lib/withTimeout";
 import { db } from "@/lib/firebase";
 import { useAdminAuth } from "@/lib/useAdminAuth";
 import AdminTopbar from "@/components/AdminTopbar";
@@ -14,18 +15,31 @@ export default function NewLesson() {
   const [newLessonId, setNewLessonId] = useState(null);
   const [formResetKey, setFormResetKey] = useState(0);
 
+  // 저장이 timeout 나도 Firestore가 뒤늦게 저장을 끝낼 수 있어서, 다시 저장을 눌렀을 때
+  // 같은 수업이 두 개 생기지 않도록 문서 id를 미리 정해두고 같은 id로 덮어씁니다.
+  const pendingIdRef = useRef(null);
+
   async function handleCreateLesson(data) {
     setSaveError("");
     setSaving(true);
     try {
-      const docRef = await addDoc(collection(db, "lessons"), {
-        ...data,
-        createdAt: serverTimestamp(),
-      });
-      setNewLessonId(docRef.id);
+      if (!pendingIdRef.current) pendingIdRef.current = doc(collection(db, "lessons")).id;
+      const lessonId = pendingIdRef.current;
+      const clean = JSON.parse(JSON.stringify(data)); // undefined 값 제거
+      await withTimeout(
+        setDoc(doc(db, "lessons", lessonId), { ...clean, createdAt: serverTimestamp() }),
+        20000
+      );
+      pendingIdRef.current = null;
+      setNewLessonId(lessonId);
       setFormResetKey((k) => k + 1); // LessonForm을 다시 마운트해서 입력값 초기화
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
-      setSaveError("저장 중 오류가 발생했습니다: " + err.message);
+      setSaveError(
+        isTimeoutError(err)
+          ? "timeout — 20초 안에 저장되지 않았어요. 인터넷 연결을 확인하고 다시 저장해 주세요."
+          : "저장 중 오류가 발생했습니다: " + err.message
+      );
     } finally {
       setSaving(false);
     }

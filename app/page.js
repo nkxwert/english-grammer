@@ -5,6 +5,7 @@ import Link from "next/link";
 import { collection, getDocs, orderBy, query } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import LoadingOverlay from "@/components/LoadingOverlay";
+import { withTimeout } from "@/lib/withTimeout";
 
 function questionCount(l) {
   if (l.category === "essay") {
@@ -62,12 +63,13 @@ function sortLessons(a, b) {
 export default function Home() {
   const [lessons, setLessons] = useState(undefined); // undefined = 로딩 중
   const [activeTab, setActiveTab] = useState("general");
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     (async () => {
       try {
         const q = query(collection(db, "lessons"), orderBy("createdAt", "desc"));
-        const snap = await getDocs(q);
+        const snap = await withTimeout(getDocs(q));
         const list = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
           .filter((l) => !l.hidden);
@@ -75,6 +77,7 @@ export default function Home() {
         setLessons(list);
       } catch (err) {
         console.error(err);
+        setLoadError("수업 목록을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");
         setLessons([]);
       }
     })();
@@ -122,7 +125,7 @@ export default function Home() {
       </div>
 
       <div className="section">
-        <LessonList lessons={visibleLessons} />
+        {loadError ? <p className="error-text">{loadError}</p> : <LessonList lessons={visibleLessons} />}
       </div>
     </div>
   );

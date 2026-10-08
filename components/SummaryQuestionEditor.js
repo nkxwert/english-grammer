@@ -42,6 +42,7 @@ function fullMeta(meta) {
 export function buildSummaryParts(summaryTemplate, blanksMeta) {
   const parts = [];
   const regex = /\(([A-Z])\)/g;
+  const used = new Set();
   let lastIndex = 0;
   let m;
   while ((m = regex.exec(summaryTemplate))) {
@@ -49,6 +50,14 @@ export function buildSummaryParts(summaryTemplate, blanksMeta) {
       parts.push({ type: "text", value: summaryTemplate.slice(lastIndex, m.index) });
     }
     const marker = m[1];
+    // 같은 표시가 두 번 나오면(예: (A)를 두 번 씀) 빈칸 id가 겹쳐서 답이 섞이고
+    // 채점이 두 번 되는 문제가 있어서, 두 번째부터는 그냥 글자로 둡니다.
+    if (used.has(marker)) {
+      parts.push({ type: "text", value: m[0] });
+      lastIndex = m.index + m[0].length;
+      continue;
+    }
+    used.add(marker);
     const meta = fullMeta((blanksMeta || {})[marker]);
     parts.push({
       type: "blank",

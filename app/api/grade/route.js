@@ -1,13 +1,15 @@
 import { NextResponse } from "next/server";
 import { callAI, getAiSettings } from "@/lib/aiClient";
 import { GRAMMAR_CATEGORIES } from "@/lib/grammarCategories";
+import { parseAiJson, normalizeFeedback } from "@/lib/aiJson";
 
 export const maxDuration = 60;
 
 export async function POST(request) {
   try {
-    const { korean, modelAnswer, grammarCategory, grammarDetail, studentAnswer } =
-      await request.json();
+    const body = await request.json();
+    const { korean, modelAnswer, grammarCategory, grammarDetail } = body;
+    const studentAnswer = String(body.studentAnswer || "").trim().slice(0, 1000);
 
     if (!korean || !modelAnswer || !studentAnswer) {
       return NextResponse.json({ error: "필수 항목이 누락되었습니다." }, { status: 400 });
@@ -67,25 +69,14 @@ ${gradingCriteria}
 모범 답안(영어, 채점의 진짜 기준): ${modelAnswer}
 학생 답안: ${studentAnswer}`;
 
-    const rawText = await callAI(systemPrompt, userPrompt, { maxTokens: 500, cacheSystem: true });
-    const cleaned = rawText.replace(/```json|```/g, "").trim();
-
-    let feedback;
-    try {
-      feedback = JSON.parse(cleaned);
-    } catch (parseErr) {
-      console.error("JSON parse failed:", cleaned);
-      return NextResponse.json({ error: "채점 결과를 해석하지 못했습니다.", raw: cleaned }, { status: 502 });
+    const rawText = await callAI(systemPrompt, userPrompt, { maxTokens: 900, cacheSystem: true });
+    const feedback = parseAiJson(rawText);
+    if (!feedback) {
+      console.error("JSON parse failed:", rawText);
+      return NextResponse.json({ error: "채점 결과를 해석하지 못했습니다.", raw: rawText }, { status: 502 });
     }
 
-    const score = Math.max(0, Math.min(10, Math.round(Number(feedback.score) || 0)));
-
-    return NextResponse.json({
-      score,
-      isCorrect: !!feedback.isCorrect,
-      explanation: feedback.explanation || "",
-      suggestion: feedback.suggestion || "",
-    });
+    return NextResponse.json(normalizeFeedback(feedback));
   } catch (err) {
     console.error(err);
     return NextResponse.json(

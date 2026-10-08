@@ -15,6 +15,7 @@ import {
 import { db } from "@/lib/firebase";
 import { useAdminAuth } from "@/lib/useAdminAuth";
 import AdminTopbar from "@/components/AdminTopbar";
+import { withTimeout } from "@/lib/withTimeout";
 
 export default function PassageLibrary() {
   const user = useAdminAuth();
@@ -30,16 +31,17 @@ export default function PassageLibrary() {
   const [editTitle, setEditTitle] = useState("");
   const [editContent, setEditContent] = useState("");
 
+  const uid = user ? user.uid : null;
   useEffect(() => {
-    if (!user) return;
+    if (!uid) return;
     load();
-  }, [user]);
+  }, [uid]);
 
   async function load() {
     setLoading(true);
     setError("");
     try {
-      const snap = await getDocs(query(collection(db, "passages"), orderBy("title")));
+      const snap = await withTimeout(getDocs(query(collection(db, "passages"), orderBy("title"))));
       setPassages(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     } catch (err) {
       setError("불러오지 못했습니다: " + err.message);

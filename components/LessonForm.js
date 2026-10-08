@@ -197,8 +197,8 @@ export default function LessonForm({
   saveLabel = "저장",
 }) {
   const [category, setCategory] = useState(initialCategory);
-  const [title, setTitle] = useState(initialTitle);
-  const [bodyText, setBodyText] = useState(initialBodyText);
+  const [title, setTitle] = useState(initialTitle || "");
+  const [bodyText, setBodyText] = useState(initialBodyText || "");
   const [formError, setFormError] = useState("");
 
   // ---- 일반(문법 연습) 카테고리 상태 ----
@@ -216,6 +216,7 @@ export default function LessonForm({
   const [orderCount, setOrderCount] = useState(3);
   const [blankCount, setBlankCount] = useState(3);
   const [grammarErrorCount, setGrammarErrorCount] = useState(3);
+  const [customInstruction, setCustomInstruction] = useState("");
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState("");
 
@@ -232,6 +233,7 @@ export default function LessonForm({
   const [summaryCount, setSummaryCount] = useState(1);
   const [findWordCount, setFindWordCount] = useState(3);
   const [conditionCount, setConditionCount] = useState(2);
+  const [essayCustomInstruction, setEssayCustomInstruction] = useState("");
   const [essayGenerating, setEssayGenerating] = useState(false);
   const [essayGenError, setEssayGenError] = useState("");
 
@@ -404,6 +406,7 @@ export default function LessonForm({
           orderCount: oCount,
           blankCount: bCount,
           grammarErrorCount: geCount,
+          customInstruction,
         }),
       });
 
@@ -555,6 +558,7 @@ export default function LessonForm({
           summaryCount: sCount,
           findWordCount: fCount,
           conditionCount: cCount,
+          customInstruction: essayCustomInstruction,
         }),
       });
 
@@ -684,8 +688,8 @@ export default function LessonForm({
     if (category === "essay") {
       const cleanSummaryQuestions = summaryQuestions
         .filter((q) => q.passage.trim() && extractMarkers(q.summaryTemplate).length > 0)
-        .map((q, i) => ({
-          id: `sq${i}`,
+        .map((q) => ({
+          id: q.id,
           passage: q.passage.trim(),
           passage2: (q.passage2 || "").trim(),
           layout: q.layout === "table" ? "table" : "paragraph",
@@ -694,19 +698,35 @@ export default function LessonForm({
 
       const cleanFindWordQuestions = findWordQuestions
         .filter((q) => q.passage.trim() && q.tokens.some((t) => t.isBlank))
-        .map((q, i) => ({ id: `fq${i}`, parts: buildFindWordParts(q.tokens) }));
+        .map((q) => ({ id: q.id, parts: buildFindWordParts(q.tokens) }));
 
       const cleanConditionQuestions = conditionQuestions
         .filter((q) => q.korean.trim() && q.answer.trim())
-        .map((q, i) => ({
-          id: `cq${i}`,
+        .map((q) => ({
+          id: q.id,
           before: q.before.trim(),
           korean: q.korean.trim(),
-          wordBank: (q.wordBank || []).map((w) => w.trim()).filter(Boolean),
+          wordBank: (q.wordBank || []).map((w) => String(w).trim()).filter(Boolean),
           answer: q.answer.trim(),
-          conditions: q.conditions.map((c) => c.trim()).filter(Boolean),
+          conditions: (q.conditions || []).map((c) => String(c).trim()).filter(Boolean),
           after: q.after.trim(),
         }));
+
+      // 모범 답안이 비어 있는 빈칸이 있으면 AI 채점 기준이 없어져서 저장 전에 막습니다.
+      const missingAnswer = summaryQuestions.find(
+        (q) =>
+          q.passage.trim() &&
+          extractMarkers(q.summaryTemplate).some(
+            (mk) => !String((q.blanksMeta || {})[mk]?.answer || "").trim()
+          )
+      );
+      if (missingAnswer) {
+        const mk = extractMarkers(missingAnswer.summaryTemplate).find(
+          (m) => !String((missingAnswer.blanksMeta || {})[m]?.answer || "").trim()
+        );
+        setFormError(`요약문 빈칸 (${mk})의 모범 답안을 입력해주세요.`);
+        return;
+      }
 
       const totalEssay =
         cleanSummaryQuestions.length + cleanFindWordQuestions.length + cleanConditionQuestions.length;
@@ -738,6 +758,7 @@ export default function LessonForm({
         const resolvedCategory =
           p.grammarCategory === OTHER_CATEGORY ? p.customCategory.trim() : p.grammarCategory;
         return {
+          id: p.id,
           korean: p.korean.trim(),
           modelAnswer: p.modelAnswer.trim(),
           grammarCategory: resolvedCategory,
@@ -755,12 +776,12 @@ export default function LessonForm({
 
     const cleanBlankQuestions = blankQuestions
       .filter((q) => q.sentence.trim() && q.tokens.some((t) => t.isBlank))
-      .map((q, i) => ({ id: `bq${i}`, parts: buildBlankParts(q.tokens) }));
+      .map((q) => ({ id: q.id, parts: buildBlankParts(q.tokens) }));
 
     const cleanOrderQuestions = orderQuestions
       .filter((q) => q.tokens && q.tokens.length >= 2)
-      .map((q, i) => ({
-        id: `oq${i}`,
+      .map((q) => ({
+        id: q.id,
         words: q.tokens.map((t) => ({
           answer: t.word,
           boxWord: (t.boxWord || t.word).trim() || t.word,
@@ -769,8 +790,8 @@ export default function LessonForm({
 
     const cleanGrammarErrorQuestions = grammarErrorQuestions
       .filter((q) => q.sentence.trim() && q.tokens.some((t) => t.isBlank) && q.correctAnswer.trim())
-      .map((q, i) => ({
-        id: `geq${i}`,
+      .map((q) => ({
+        id: q.id,
         parts: buildErrorParts(q.tokens),
         correct: q.correctAnswer.trim(),
         explanation: q.explanation.trim(),
@@ -780,7 +801,7 @@ export default function LessonForm({
       title: title.trim(),
       bodyText: bodyText.trim(),
       category: "general",
-      grammarPoints: cleanPoints.map((p, i) => ({ id: `gp${i}`, ...p })),
+      grammarPoints: cleanPoints,
       blankQuestions: cleanBlankQuestions,
       orderQuestions: cleanOrderQuestions,
       grammarErrorQuestions: cleanGrammarErrorQuestions,
@@ -951,6 +972,17 @@ export default function LessonForm({
                   style={{ width: 70 }}
                 />
               </div>
+            </div>
+            <div style={{ marginBottom: 12 }}>
+              <label htmlFor="customInstruction" style={{ marginBottom: 4 }}>AI에게 전달할 요청사항 (선택)</label>
+              <textarea
+                id="customInstruction"
+                rows={3}
+                maxLength={1000}
+                value={customInstruction}
+                onChange={(e) => setCustomInstruction(e.target.value)}
+                placeholder="예: 관계대명사 위주로 내줘 / 3~4번째 문단에서만 골라줘 / 수동태 문제를 많이 넣어줘 / 너무 쉬운 문장은 빼줘"
+              />
             </div>
             <button type="button" className="btn btn-accent" onClick={handleGenerateAll} disabled={generating}>
               {generating ? "생성 중..." : "AI로 문제 만들기"}
@@ -1136,6 +1168,17 @@ export default function LessonForm({
                   style={{ width: 70 }}
                 />
               </div>
+            </div>
+            <div style={{ marginBottom: 12 }}>
+              <label htmlFor="essayCustomInstruction" style={{ marginBottom: 4 }}>AI에게 전달할 요청사항 (선택)</label>
+              <textarea
+                id="essayCustomInstruction"
+                rows={3}
+                maxLength={1000}
+                value={essayCustomInstruction}
+                onChange={(e) => setEssayCustomInstruction(e.target.value)}
+                placeholder="예: 요약문은 표형으로 만들어줘 / 조건부 영작은 관계대명사를 쓰게 해줘 / 빈칸은 모두 3단어 이내로"
+              />
             </div>
             <button
               type="button"

@@ -5,6 +5,7 @@ import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAdminAuth } from "@/lib/useAdminAuth";
 import AdminTopbar from "@/components/AdminTopbar";
+import { withTimeout } from "@/lib/withTimeout";
 
 export default function AdminSettings() {
   const user = useAdminAuth();
@@ -12,17 +13,19 @@ export default function AdminSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const uid = user ? user.uid : null;
   useEffect(() => {
-    if (!user) return;
+    if (!uid) return;
     loadAiSettings();
-  }, [user]);
+  }, [uid]);
 
   async function loadAiSettings() {
     try {
-      const snap = await getDoc(doc(db, "settings", "ai"));
+      const snap = await withTimeout(getDoc(doc(db, "settings", "ai")));
       setAiSettings(snap.exists() ? snap.data() : { enableThinking: false, provider: null });
     } catch (err) {
       console.error(err);
+      setError("설정을 불러오지 못했습니다 (" + err.message + "). 기본값으로 표시합니다.");
       setAiSettings({ enableThinking: false, provider: null });
     }
   }
@@ -33,7 +36,7 @@ export default function AdminSettings() {
     setSaving(true);
     setError("");
     try {
-      await setDoc(doc(db, "settings", "ai"), next, { merge: true });
+      await withTimeout(setDoc(doc(db, "settings", "ai"), next, { merge: true }), 20000);
     } catch (err) {
       console.error(err);
       setAiSettings((prev) => ({ ...prev, enableThinking: !next.enableThinking }));
@@ -52,7 +55,7 @@ export default function AdminSettings() {
     setSaving(true);
     setError("");
     try {
-      await setDoc(doc(db, "settings", "ai"), next, { merge: true });
+      await withTimeout(setDoc(doc(db, "settings", "ai"), next, { merge: true }), 20000);
     } catch (err) {
       console.error(err);
       setAiSettings((prev) => ({ ...prev, provider: prevProvider }));
@@ -71,7 +74,7 @@ export default function AdminSettings() {
     setSaving(true);
     setError("");
     try {
-      await setDoc(doc(db, "settings", "ai"), next, { merge: true });
+      await withTimeout(setDoc(doc(db, "settings", "ai"), next, { merge: true }), 20000);
     } catch (err) {
       console.error(err);
       setAiSettings((prev) => ({ ...prev, gradingMode: prevMode }));

@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { callAI } from "@/lib/aiClient";
+import { parseAiJson } from "@/lib/aiJson";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 
 export const maxDuration = 60;
 
 export async function POST(request) {
   try {
-    const { bodyText, translationCount, orderCount, blankCount, grammarErrorCount } = await request.json();
+    const { bodyText, translationCount, orderCount, blankCount, grammarErrorCount, customInstruction } = await request.json();
 
     if (!bodyText || !bodyText.trim()) {
       return NextResponse.json({ error: "본문이 필요합니다." }, { status: 400 });
@@ -73,22 +74,26 @@ translation은 정확히 ${tCount}개, order는 정확히 ${oCount}개, blank는
 grammarError는 정확히 ${geCount}개 만드세요. 개수가 0인 유형은 빈 배열 []로 응답하세요.
 본문에 그만큼 다룰 만한 내용이 부족하면 만들 수 있는 만큼만 만들고 억지로 채우지 마세요.`;
 
-    const userPrompt = `본문:\n${bodyText.trim()}\n\ntranslation ${tCount}개, order ${oCount}개, blank ${bCount}개, grammarError ${geCount}개`;
+    const extra = typeof customInstruction === "string" ? customInstruction.trim().slice(0, 1000) : "";
+    const extraBlock = extra
+      ? `\n\n[출제자의 추가 요청사항 - 문제 선정/난이도/초점에 반영하되, 위에서 정한 JSON 형식과 개수 규칙, 각 유형의 중요 규칙은 반드시 지키세요]\n${extra}`
+      : "";
+
+    const userPrompt = `본문:\n${bodyText.trim()}\n\ntranslation ${tCount}개, order ${oCount}개, blank ${bCount}개, grammarError ${geCount}개${extraBlock}`;
 
     const totalCount = tCount + oCount + bCount + geCount;
     const rawText = await callAI(systemPrompt, userPrompt, {
       maxTokens: Math.min(8000, totalCount * 280 + 500),
     });
 
-    const cleaned = rawText.replace(/```json|```/g, "").trim();
-
-    let parsed;
-    try {
-      parsed = JSON.parse(cleaned);
-    } catch (parseErr) {
-      console.error("JSON parse failed:", cleaned);
+    const parsed = parseAiJson(rawText);
+    if (!parsed) {
+      console.error("JSON parse failed:", rawText);
       return NextResponse.json(
-        { error: "생성 결과를 해석하지 못했습니다.", raw: cleaned },
+        {
+          error: "생성 결과를 해석하지 못했습니다. 문제 개수를 줄여서 다시 시도해보세요.",
+          raw: String(rawText || "").slice(-500),
+        },
         { status: 502 }
       );
     }

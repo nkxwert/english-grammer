@@ -1,13 +1,13 @@
 "use client";
 
 export default function FindWordQuestionPlay({ question, value, onChange, disabled, result }) {
-  const blanks = question.parts.filter((p) => p.type === "blank");
+  const blanks = (question.parts || []).filter((p) => p.type === "blank");
 
   return (
     <div>
       <div className="card" style={{ background: "var(--paper)" }}>
         <p style={{ lineHeight: 2.4, margin: 0 }}>
-          {question.parts.map((part, i) =>
+          {(question.parts || []).map((part, i) =>
             part.type === "text" ? (
               <span key={i}> {part.value} </span>
             ) : (
@@ -16,13 +16,15 @@ export default function FindWordQuestionPlay({ question, value, onChange, disabl
                 type="text"
                 value={(value && value[part.id]) || ""}
                 onChange={(e) => onChange(part.id, e.target.value)}
-                disabled={disabled}
+                disabled={
+                  disabled || (!!result?.perBlank?.[part.id] && !result.perBlank[part.id].error)
+                }
                 style={{
-                  width: Math.max(70, part.answer.length * 11 + 24),
+                  width: Math.max(70, String(part.answer || "").length * 11 + 24),
                   display: "inline-block",
                   textAlign: "center",
                   margin: "0 2px",
-                  borderColor: result?.perBlank?.[part.id]
+                  borderColor: result?.perBlank?.[part.id] && !result.perBlank[part.id].error
                     ? result.perBlank[part.id].isCorrect
                       ? "var(--good)"
                       : "var(--bad)"

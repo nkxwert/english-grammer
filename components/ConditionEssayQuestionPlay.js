@@ -23,7 +23,7 @@ export default function ConditionEssayQuestionPlay({ question, value, onChange, 
         disabled={disabled}
         rows={2}
         placeholder="영어로 작문하세요"
-        style={{ borderColor: result ? (result.isCorrect ? "var(--good)" : "var(--bad)") : "var(--line)" }}
+        style={{ borderColor: result && !result.error ? (result.isCorrect ? "var(--good)" : "var(--bad)") : "var(--line)" }}
       />
       {question.after && (
         <p style={{ whiteSpace: "pre-wrap", marginTop: 8 }}>{question.after}</p>

@@ -8,8 +8,11 @@ export function tokenizeForBlanks(sentence) {
     .filter(Boolean)
     .map((raw, i) => {
       const m = raw.match(/^([^.,!?;:]*)([.,!?;:]*)$/);
-      const core = m && m[1] ? m[1] : raw;
-      const trailing = m ? m[2] : "";
+      // "..." 처럼 문장부호만 있는 토큰은 core가 비어서 문장부호가 두 번 붙는
+      // 문제가 있었으므로, 그때는 토큰 전체를 core로 보고 trailing은 비웁니다.
+      const hasCore = !!(m && m[1]);
+      const core = hasCore ? m[1] : raw;
+      const trailing = hasCore ? m[2] : "";
       return { key: i, core, trailing, isBlank: false, transform: false, boxWord: core };
     });
 }

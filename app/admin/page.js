@@ -15,6 +15,7 @@ import Link from "next/link";
 import { db } from "@/lib/firebase";
 import { useAdminAuth } from "@/lib/useAdminAuth";
 import AdminTopbar from "@/components/AdminTopbar";
+import { withTimeout } from "@/lib/withTimeout";
 
 // 정렬 우선순위: 숨긴 수업은 맨 아래 → 관리자가 지정한 순서(order) → 최신순(생성일)
 // order가 없는 수업은 무한대로 취급해서 순서 지정된 수업들보다 뒤로 밀립니다.
@@ -43,17 +44,20 @@ export default function AdminDashboard() {
   const dragOrderRef = useRef(null);
   const rowRefs = useRef({});
 
+  const adminUid = user ? user.uid : null;
   useEffect(() => {
-    if (!user) return;
+    if (!adminUid) return;
     loadLessons();
-  }, [user]);
+  }, [adminUid]);
 
-  async function loadLessons() {
-    setLoadingLessons(true);
+  // silent=true면 목록을 그대로 둔 채 뒤에서 새로고침합니다 (숨기기/순서 변경 후
+  // 화면 전체가 "불러오는 중..."으로 깜빡이지 않도록).
+  async function loadLessons(silent = false) {
+    if (!silent) setLoadingLessons(true);
     setLessonsError("");
     try {
       const q = query(collection(db, "lessons"), orderBy("createdAt", "desc"));
-      const snap = await getDocs(q);
+      const snap = await withTimeout(getDocs(q));
       const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       list.sort(sortLessons);
       setLessons(list);
@@ -78,7 +82,7 @@ export default function AdminDashboard() {
       const subSnap = await getDocs(subQ);
       await Promise.all(subSnap.docs.map((d) => deleteDoc(doc(db, "submissions", d.id))));
       await deleteDoc(doc(db, "lessons", lessonId));
-      loadLessons();
+      setLessons((prev) => prev.filter((l) => l.id !== lessonId));
     } catch (err) {
       alert("삭제 중 오류가 발생했습니다: " + err.message);
     }
@@ -87,7 +91,9 @@ export default function AdminDashboard() {
   async function handleToggleHidden(lessonId, currentlyHidden) {
     try {
       await updateDoc(doc(db, "lessons", lessonId), { hidden: !currentlyHidden });
-      loadLessons();
+      setLessons((prev) =>
+        prev.map((l) => (l.id === lessonId ? { ...l, hidden: !currentlyHidden } : l)).sort(sortLessons)
+      );
     } catch (err) {
       alert("변경 중 오류가 발생했습니다: " + err.message);
     }
@@ -141,19 +147,33 @@ export default function AdminDashboard() {
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onUp);
 
-      const finalIds = dragOrderRef.current;
+      const finalIds = dragOrderRef.current || startIds;
       setDraggingId(null);
       setDragOrderIds(null);
       dragOrderRef.current = null;
 
+      // 손잡이를 눌렀다 떼기만 하고 순서가 안 바뀌었으면 저장하지 않습니다.
+      const changed = finalIds.some((lid, i) => lid !== startIds[i]);
+      if (!changed) return;
+
+      // 화면에 먼저 반영하고(깜빡임 방지), 바뀐 수업만 저장합니다.
+      const orderMap = Object.fromEntries(finalIds.map((lid, i) => [lid, i]));
+      setLessons((prev) =>
+        prev
+          .map((l) => (l.id in orderMap ? { ...l, order: orderMap[l.id] } : l))
+          .sort(sortLessons)
+      );
+
       try {
+        const current = Object.fromEntries(lessons.map((l) => [l.id, l.order]));
         await Promise.all(
-          finalIds.map((lid, i) => updateDoc(doc(db, "lessons", lid), { order: i }))
+          finalIds
+            .filter((lid, i) => current[lid] !== i)
+            .map((lid, i) => updateDoc(doc(db, "lessons", lid), { order: orderMap[lid] }))
         );
-        loadLessons();
       } catch (err) {
         alert("순서 변경 중 오류가 발생했습니다: " + err.message);
-        loadLessons();
+        loadLessons(true);
       }
     }
 

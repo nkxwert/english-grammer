@@ -14,6 +14,69 @@ import SummaryQuestionPlay from "@/components/SummaryQuestionPlay";
 import FindWordQuestionPlay from "@/components/FindWordQuestionPlay";
 import ConditionEssayQuestionPlay from "@/components/ConditionEssayQuestionPlay";
 import { normalizeLesson } from "@/lib/normalizeLesson";
+import { withTimeout } from "@/lib/withTimeout";
+import { copyText } from "@/lib/copyText";
+
+// 채점 결과가 "정상적으로" 나왔는지 (오류 결과는 아직 안 푼 것으로 취급해서 다시 채점 가능)
+function isOk(r) {
+  return !!r && !r.error;
+}
+
+// 빈칸 여러 개짜리 문제는 모든 빈칸이 정상 채점되어야 끝난 것으로 봅니다.
+function isMultiBlankDone(q, r) {
+  if (!r || !r.perBlank) return false;
+  return (q.parts || []).filter((p) => p.type === "blank").every((b) => isOk(r.perBlank[b.id]));
+}
+
+// 대소문자, 끝 문장부호, 굽은 따옴표 차이로 오답 처리되지 않도록 정리해서 비교합니다.
+function normWord(s) {
+  return String(s || "")
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/^[\s"'(\[]+|[\s.,!?;:"')\]]+$/g, "")
+    .trim();
+}
+
+// 서버가 HTML 오류 페이지(504 등)를 돌려줘도 "Unexpected token <" 대신
+// 알아볼 수 있는 메시지가 나오도록 응답을 안전하게 읽습니다.
+async function postJSON(url, body) {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    const err = new Error(
+      res.status === 504 ? "timeout — 채점 서버 응답이 너무 늦어요. 다시 채점해 주세요." : `채점 서버 오류 (상태 코드 ${res.status})`
+    );
+    err.status = res.status;
+    throw err;
+  }
+  if (!res.ok || data.error) {
+    const err = new Error(data.error || "채점 서버 오류");
+    err.status = res.status;
+    err.raw = data.raw || data.detail || JSON.stringify(data);
+    throw err;
+  }
+  return data;
+}
+
+// 문제가 많을 때 AI 요청을 한꺼번에 수십 개 보내면 요청 과다(429)로 실패하는
+// 경우가 생겨서, 동시에 최대 limit개씩만 보냅니다.
+async function runWithConcurrency(jobs, limit) {
+  let next = 0;
+  async function worker() {
+    while (next < jobs.length) {
+      const job = jobs[next++];
+      await job();
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, worker));
+}
 
 // 채점 AI가 빈칸이 들어간 문장/표 전체를 볼 수 있도록, 빈칸 자리를 (A)로 표시한 텍스트를 만듭니다.
 function buildSummaryContext(q) {
@@ -38,6 +101,7 @@ function summaryInstruction(q) {
 export default function LessonPractice() {
   const { id } = useParams();
   const [lesson, setLesson] = useState(undefined); // undefined = 로딩중, null = 없음
+  const [loadError, setLoadError] = useState("");
   const [studentName, setStudentName] = useState("");
   const [studentNumber, setStudentNumber] = useState("");
   const [nameConfirmed, setNameConfirmed] = useState(false);
@@ -55,10 +119,11 @@ export default function LessonPractice() {
     if (!id) return;
     (async () => {
       try {
-        const snap = await getDoc(doc(db, "lessons", id));
+        const snap = await withTimeout(getDoc(doc(db, "lessons", id)));
         setLesson(snap.exists() ? normalizeLesson(snap.id, snap.data()) : null);
       } catch (err) {
         console.error(err);
+        setLoadError("수업을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");
         setLesson(null);
       }
     })();
@@ -66,7 +131,7 @@ export default function LessonPractice() {
 
   useEffect(() => {
     return () => {
-      if (timerRef.current) cancelAnimationFrame(timerRef.current);
+      if (timerRef.current) clearInterval(timerRef.current);
     };
   }, []);
 
@@ -108,26 +173,23 @@ export default function LessonPractice() {
   const allAttempted = useMemo(() => {
     if (!lesson) return false;
     if (isEssay) {
-      const sOk = summaryQuestions.every((q) => {
-        const r = results[q.id];
-        if (!r) return false;
-        return q.parts.filter((p) => p.type === "blank").every((b) => !!r.perBlank[b.id]);
-      });
-      const fOk = findWordQuestions.every((q) => {
-        const r = results[q.id];
-        if (!r) return false;
-        return q.parts.filter((p) => p.type === "blank").every((b) => !!r.perBlank[b.id]);
-      });
-      const cOk = conditionQuestions.every((q) => !!results[q.id]);
+      const sOk = summaryQuestions.every((q) => isMultiBlankDone(q, results[q.id]));
+      const fOk = findWordQuestions.every((q) => isMultiBlankDone(q, results[q.id]));
+      const cOk = conditionQuestions.every((q) => isOk(results[q.id]));
       return sOk && fOk && cOk;
     }
     return (
-      grammarPoints.every((p) => !!results[p.id]) &&
-      blankQuestions.every((q) => !!results[q.id]) &&
-      orderQuestions.every((q) => !!results[q.id]) &&
-      grammarErrorQuestions.every((q) => !!results[q.id])
+      grammarPoints.every((p) => isOk(results[p.id])) &&
+      blankQuestions.every((q) => isOk(results[q.id])) &&
+      orderQuestions.every((q) => isOk(results[q.id])) &&
+      grammarErrorQuestions.every((q) => isOk(results[q.id]))
     );
   }, [lesson, results, isEssay, grammarPoints, blankQuestions, orderQuestions, grammarErrorQuestions, summaryQuestions, findWordQuestions, conditionQuestions]);
+
+  // 일부 문제가 채점 오류로 끝났는지 (다시 채점 버튼 문구용)
+  const hasGradeErrors = Object.values(results).some(
+    (r) => r && (r.error || (r.perBlank && Object.values(r.perBlank).some((b) => b && b.error)))
+  );
 
   function logSubmission(fields) {
     addDoc(collection(db, "submissions"), {
@@ -143,26 +205,21 @@ export default function LessonPractice() {
   async function gradeOnePoint(point) {
     const answer = (answers[point.id] || "").trim();
     try {
-      const res = await fetch("/api/grade", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          korean: point.korean,
-          modelAnswer: point.modelAnswer,
-          grammarCategory: point.grammarCategory,
-          grammarDetail: point.grammarDetail,
-          studentAnswer: answer,
-        }),
+      const data = await postJSON("/api/grade", {
+        korean: point.korean,
+        modelAnswer: point.modelAnswer,
+        grammarCategory: point.grammarCategory,
+        grammarDetail: point.grammarDetail,
+        studentAnswer: answer,
       });
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        const err = new Error(data.error || "채점 서버 오류");
-        err.status = res.status;
-        err.raw = data.raw || data.detail || JSON.stringify(data);
-        throw err;
-      }
       setResults((prev) => ({ ...prev, [point.id]: data }));
-      logSubmission({ questionType: "translation", grammarPointId: point.id, studentAnswer: answer, aiFeedback: data });
+      logSubmission({
+        questionType: "translation",
+        grammarPointId: point.id,
+        questionLabel: point.korean,
+        studentAnswer: answer,
+        aiFeedback: data,
+      });
     } catch (err) {
       setResults((prev) => ({
         ...prev,
@@ -179,7 +236,7 @@ export default function LessonPractice() {
     const perBlank = {};
     let correctCount = 0;
     blanks.forEach((b) => {
-      const ok = (a[b.id] || "").trim().toLowerCase() === b.answer.trim().toLowerCase();
+      const ok = normWord(a[b.id]) === normWord(b.answer);
       perBlank[b.id] = ok;
       if (ok) correctCount += 1;
     });
@@ -191,6 +248,7 @@ export default function LessonPractice() {
     logSubmission({
       questionType: "blank",
       grammarPointId: q.id,
+      questionLabel: q.parts.map((p) => (p.type === "text" ? p.value : "____")).join(" "),
       studentAnswer: filledSentence,
       aiFeedback: { score: blanks.length ? Math.round((correctCount / blanks.length) * 10) : 0, isCorrect: correctCount === blanks.length },
     });
@@ -202,13 +260,14 @@ export default function LessonPractice() {
     const studentWords = typed.split(/\s+/).filter(Boolean);
     let correctCount = 0;
     q.words.forEach((w, i) => {
-      if ((studentWords[i] || "").toLowerCase() === w.answer.toLowerCase()) correctCount += 1;
+      if (normWord(studentWords[i]) === normWord(w.answer)) correctCount += 1;
     });
     const result = { correctCount, total: q.words.length };
     setResults((prev) => ({ ...prev, [q.id]: result }));
     logSubmission({
       questionType: "order",
       grammarPointId: q.id,
+      questionLabel: q.words.map((w) => w.answer).join(" "),
       studentAnswer: typed,
       aiFeedback: { score: q.words.length ? Math.round((correctCount / q.words.length) * 10) : 0, isCorrect: correctCount === q.words.length },
     });
@@ -222,26 +281,21 @@ export default function LessonPractice() {
       .map((p) => (p.type === "text" ? p.value : p.wrong + (p.trailing || "")))
       .join(" ");
     try {
-      const res = await fetch("/api/grade-error", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sentence,
-          wrong: errorPart?.wrong || "",
-          correct: q.correct,
-          explanation: q.explanation,
-          studentAnswer: answer,
-        }),
+      const data = await postJSON("/api/grade-error", {
+        sentence,
+        wrong: errorPart?.wrong || "",
+        correct: q.correct,
+        explanation: q.explanation,
+        studentAnswer: answer,
       });
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        const err = new Error(data.error || "채점 서버 오류");
-        err.status = res.status;
-        err.raw = data.raw || data.detail || JSON.stringify(data);
-        throw err;
-      }
       setResults((prev) => ({ ...prev, [q.id]: data }));
-      logSubmission({ questionType: "grammarError", grammarPointId: q.id, studentAnswer: answer, aiFeedback: data });
+      logSubmission({
+        questionType: "grammarError",
+        grammarPointId: q.id,
+        questionLabel: (q.parts || []).map((p) => (p.type === "text" ? p.value : `[${p.wrong}]`)).join(" "),
+        studentAnswer: answer,
+        aiFeedback: data,
+      });
     } catch (err) {
       setResults((prev) => ({
         ...prev,
@@ -257,7 +311,7 @@ export default function LessonPractice() {
     setResults((prev) => {
       const prevQ = prev[qId] || { perBlank: {}, correctCount: 0, total };
       const perBlank = { ...prevQ.perBlank, [blankId]: data };
-      const correctCount = Object.values(perBlank).filter((r) => !r.error && r.isCorrect).length;
+      const correctCount = Object.values(perBlank).filter((r) => r && !r.error && r.isCorrect === true).length;
       return { ...prev, [qId]: { perBlank, correctCount, total } };
     });
   }
@@ -267,10 +321,7 @@ export default function LessonPractice() {
     const studentAnswer = (a[b.id] || "").trim();
     const total = q.parts.filter((p) => p.type === "blank").length;
     try {
-      const res = await fetch("/api/grade-essay", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const data = await postJSON("/api/grade-essay", {
           type: "summary",
           passage: q.passage,
           passage2: q.passage2 || "",
@@ -285,17 +336,15 @@ export default function LessonPractice() {
           maxWords: b.maxWords || null,
           startsWith: b.startsWith || "",
           studentAnswer,
-        }),
       });
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        const err = new Error(data.error || "채점 서버 오류");
-        err.status = res.status;
-        err.raw = data.raw || data.detail;
-        throw err;
-      }
       mergeBlankResult(q.id, b.id, total, data);
-      logSubmission({ questionType: "summary", grammarPointId: `${q.id}:${b.id}`, studentAnswer, aiFeedback: data });
+      logSubmission({
+        questionType: "summary",
+        grammarPointId: `${q.id}:${b.id}`,
+        questionLabel: `요약문 (${b.marker})`,
+        studentAnswer,
+        aiFeedback: data,
+      });
     } catch (err) {
       mergeBlankResult(q.id, b.id, total, {
         error: true,
@@ -317,20 +366,20 @@ export default function LessonPractice() {
       .map((p) => (p.type === "text" ? p.value : p.id === b.id ? "___" : p.answer))
       .join(" ");
     try {
-      const res = await fetch("/api/grade-essay", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "findword", passage: passageWithBlank, answer: b.answer, studentAnswer }),
+      const data = await postJSON("/api/grade-essay", {
+        type: "findword",
+        passage: passageWithBlank,
+        answer: b.answer,
+        studentAnswer,
       });
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        const err = new Error(data.error || "채점 서버 오류");
-        err.status = res.status;
-        err.raw = data.raw || data.detail;
-        throw err;
-      }
       mergeBlankResult(q.id, b.id, total, data);
-      logSubmission({ questionType: "findword", grammarPointId: `${q.id}:${b.id}`, studentAnswer, aiFeedback: data });
+      logSubmission({
+        questionType: "findword",
+        grammarPointId: `${q.id}:${b.id}`,
+        questionLabel: q.parts.map((p) => (p.type === "text" ? p.value : "____")).join(" ").slice(0, 300),
+        studentAnswer,
+        aiFeedback: data,
+      });
     } catch (err) {
       mergeBlankResult(q.id, b.id, total, {
         error: true,
@@ -347,29 +396,24 @@ export default function LessonPractice() {
   async function gradeOneCondition(q) {
     const studentAnswer = (answers[q.id] || "").trim();
     try {
-      const res = await fetch("/api/grade-essay", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "condition",
-          before: q.before,
-          korean: q.korean,
-          wordBank: q.wordBank,
-          answer: q.answer,
-          conditions: q.conditions,
-          after: q.after,
-          studentAnswer,
-        }),
+      const data = await postJSON("/api/grade-essay", {
+        type: "condition",
+        before: q.before,
+        korean: q.korean,
+        wordBank: q.wordBank,
+        answer: q.answer,
+        conditions: q.conditions,
+        after: q.after,
+        studentAnswer,
       });
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        const err = new Error(data.error || "채점 서버 오류");
-        err.status = res.status;
-        err.raw = data.raw || data.detail;
-        throw err;
-      }
       setResults((prev) => ({ ...prev, [q.id]: data }));
-      logSubmission({ questionType: "condition", grammarPointId: q.id, studentAnswer, aiFeedback: data });
+      logSubmission({
+        questionType: "condition",
+        grammarPointId: q.id,
+        questionLabel: q.korean,
+        studentAnswer,
+        aiFeedback: data,
+      });
     } catch (err) {
       setResults((prev) => ({
         ...prev,
@@ -383,44 +427,59 @@ export default function LessonPractice() {
   async function handleGradeAll() {
     if (grading || !allFilled) return;
 
+    // 이미 정상 채점된 문제는 건너뛰고, 아직 안 했거나 오류가 난 문제만 채점합니다.
+    const blankNotDone = (q) => (b) => !isOk(results[q.id]?.perBlank?.[b.id]);
     const jobs = isEssay
       ? [
           ...summaryQuestions.flatMap((q) =>
-            q.parts.filter((p) => p.type === "blank").map((b) => () => gradeOneSummaryBlank(q, b))
+            q.parts
+              .filter((p) => p.type === "blank")
+              .filter(blankNotDone(q))
+              .map((b) => () => gradeOneSummaryBlank(q, b))
           ),
           ...findWordQuestions.flatMap((q) =>
-            q.parts.filter((p) => p.type === "blank").map((b) => () => gradeOneFindWordBlank(q, b))
+            q.parts
+              .filter((p) => p.type === "blank")
+              .filter(blankNotDone(q))
+              .map((b) => () => gradeOneFindWordBlank(q, b))
           ),
-          ...conditionQuestions.map((q) => () => gradeOneCondition(q)),
+          ...conditionQuestions.filter((q) => !isOk(results[q.id])).map((q) => () => gradeOneCondition(q)),
         ]
       : [
-          ...grammarPoints.map((p) => () => gradeOnePoint(p)),
-          ...blankQuestions.map((q) => () => gradeOneBlank(q)),
-          ...orderQuestions.map((q) => () => gradeOneOrder(q)),
-          ...grammarErrorQuestions.map((q) => () => gradeOneGrammarError(q)),
+          ...grammarPoints.filter((p) => !isOk(results[p.id])).map((p) => () => gradeOnePoint(p)),
+          ...blankQuestions.filter((q) => !isOk(results[q.id])).map((q) => () => gradeOneBlank(q)),
+          ...orderQuestions.filter((q) => !isOk(results[q.id])).map((q) => () => gradeOneOrder(q)),
+          ...grammarErrorQuestions
+            .filter((q) => !isOk(results[q.id]))
+            .map((q) => () => gradeOneGrammarError(q)),
         ];
+
+    if (jobs.length === 0) return;
 
     setGrading(true);
     setCompletedCount(0);
     setTotalCount(jobs.length);
     setElapsedMs(0);
 
+    // 매 프레임마다 화면 전체를 다시 그리면 휴대폰에서 버벅여서 0.1초 간격으로만 갱신합니다.
     const startTime = performance.now();
-    const tick = () => {
+    timerRef.current = setInterval(() => {
       setElapsedMs(Math.round(performance.now() - startTime));
-      timerRef.current = requestAnimationFrame(tick);
-    };
-    timerRef.current = requestAnimationFrame(tick);
+    }, 100);
 
-    await Promise.all(jobs.map((job) => job()));
-
-    cancelAnimationFrame(timerRef.current);
+    try {
+      await runWithConcurrency(jobs, 4);
+    } finally {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
     setElapsedMs(Math.round(performance.now() - startTime));
     setGrading(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function handleRetry() {
+    window.scrollTo({ top: 0, behavior: "smooth" });
     setAnswers({});
     setResults({});
     setCompletedCount(0);
@@ -440,12 +499,11 @@ export default function LessonPractice() {
       .filter(Boolean)
       .join("\n");
 
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).then(() => {
-        setCopiedId(key);
-        setTimeout(() => setCopiedId((c) => (c === key ? null : c)), 1500);
-      });
-    }
+    copyText(text).then((ok) => {
+      if (!ok) return;
+      setCopiedId(key);
+      setTimeout(() => setCopiedId((c) => (c === key ? null : c)), 1500);
+    });
   }
 
   if (lesson === undefined) {
@@ -458,7 +516,7 @@ export default function LessonPractice() {
         <div className="topbar">
           <div className="brand">영작 연습장</div>
         </div>
-        <NotFoundDisplay reason="이 수업 링크는 존재하지 않아요. 링크를 다시 확인해주세요." />
+        <NotFoundDisplay reason={loadError || "이 수업 링크는 존재하지 않아요. 링크를 다시 확인해주세요."} />
       </div>
     );
   }
@@ -554,7 +612,7 @@ export default function LessonPractice() {
                     value={answers[point.id] || ""}
                     onChange={(e) => setAnswers((prev) => ({ ...prev, [point.id]: e.target.value }))}
                     placeholder="영어로 작문하세요"
-                    disabled={grading || !!result}
+                    disabled={grading || isOk(result)}
                   />
                   {result && result.error && (
                     <div className="feedback incorrect">
@@ -588,7 +646,7 @@ export default function LessonPractice() {
                     question={q}
                     value={answers[q.id] || ""}
                     onChange={(v) => setAnswers((prev) => ({ ...prev, [q.id]: v }))}
-                    disabled={grading || !!results[q.id]}
+                    disabled={grading || isOk(results[q.id])}
                     result={results[q.id]}
                     showHint={!!lesson.showTransformHint}
                   />
@@ -609,7 +667,7 @@ export default function LessonPractice() {
                     onChange={(blankId, v) =>
                       setAnswers((prev) => ({ ...prev, [q.id]: { ...(prev[q.id] || {}), [blankId]: v } }))
                     }
-                    disabled={grading || !!results[q.id]}
+                    disabled={grading || isOk(results[q.id])}
                     result={results[q.id]}
                     showHint={!!lesson.showTransformHint}
                   />
@@ -630,7 +688,7 @@ export default function LessonPractice() {
                       question={q}
                       value={answers[q.id]}
                       onChange={(v) => setAnswers((prev) => ({ ...prev, [q.id]: v }))}
-                      disabled={grading || !!result}
+                      disabled={grading || isOk(result)}
                       result={result}
                     />
                     {result && result.error && (
@@ -677,7 +735,7 @@ export default function LessonPractice() {
                     onChange={(blankId, v) =>
                       setAnswers((prev) => ({ ...prev, [q.id]: { ...(prev[q.id] || {}), [blankId]: v } }))
                     }
-                    disabled={grading || !!results[q.id]}
+                    disabled={grading || isMultiBlankDone(q, results[q.id])}
                     result={results[q.id]}
                   />
                 </div>
@@ -696,7 +754,7 @@ export default function LessonPractice() {
                     onChange={(blankId, v) =>
                       setAnswers((prev) => ({ ...prev, [q.id]: { ...(prev[q.id] || {}), [blankId]: v } }))
                     }
-                    disabled={grading || !!results[q.id]}
+                    disabled={grading || isMultiBlankDone(q, results[q.id])}
                     result={results[q.id]}
                   />
                 </div>
@@ -713,7 +771,7 @@ export default function LessonPractice() {
                   question={q}
                   value={answers[q.id]}
                   onChange={(v) => setAnswers((prev) => ({ ...prev, [q.id]: v }))}
-                  disabled={grading || !!result}
+                  disabled={grading || isOk(result)}
                   result={result}
                 />
                 {result && result.error && (
@@ -731,7 +789,7 @@ export default function LessonPractice() {
         {!allAttempted && (
           <div style={{ marginTop: 8, textAlign: "center" }}>
             <button className="btn btn-accent" onClick={handleGradeAll} disabled={grading || !allFilled}>
-              {grading ? "채점 중..." : "채점하기"}
+              {grading ? "채점 중..." : hasGradeErrors ? "오류 난 문제 다시 채점하기" : "채점하기"}
             </button>
             {!allFilled && (
               <p className="muted" style={{ marginTop: 8 }}>

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { callAI } from "@/lib/aiClient";
+import { parseAiJson } from "@/lib/aiJson";
 
 export const maxDuration = 60;
 
@@ -26,18 +27,14 @@ export async function POST(request) {
     const userPrompt = `문장: ${sentence}\n단어: ${word}`;
 
     const rawText = await callAI(systemPrompt, userPrompt, { maxTokens: 50 });
-    const cleaned = rawText.replace(/```json|```/g, "").trim();
+    const parsed = parseAiJson(rawText);
+    if (!parsed) return NextResponse.json({ baseForm: word });
 
-    let parsed;
-    try {
-      parsed = JSON.parse(cleaned);
-    } catch (err) {
-      return NextResponse.json({ baseForm: word });
-    }
-
-    return NextResponse.json({ baseForm: parsed.baseForm ? String(parsed.baseForm).trim() : word });
+    return NextResponse.json({
+      baseForm: typeof parsed.baseForm === "string" && parsed.baseForm.trim() ? parsed.baseForm.trim() : word,
+    });
   } catch (err) {
     console.error(err);
-    return NextResponse.json({ error: "서버 오류가 발생했습니다." }, { status: 500 });
+    return NextResponse.json({ error: "서버 오류가 발생했습니다.", detail: err.message || String(err) }, { status: 500 });
   }
 }

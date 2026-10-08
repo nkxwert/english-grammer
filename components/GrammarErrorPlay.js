@@ -33,7 +33,7 @@ export default function GrammarErrorPlay({ question, value, onChange, disabled, 
           disabled={disabled}
           placeholder="올바른 형태를 입력하세요"
           style={{
-            borderColor: result ? (result.isCorrect ? "var(--good)" : "var(--bad)") : "var(--line)",
+            borderColor: result && !result.error ? (result.isCorrect ? "var(--good)" : "var(--bad)") : "var(--line)",
           }}
         />
       </div>
