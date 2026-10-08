@@ -95,6 +95,9 @@ export default function Home() {
         <p className="muted">
           아래 수업 중 하나를 골라 들어가면 바로 시작할 수 있습니다.
         </p>
+        <Link href="/analyze" className="btn btn-outline" style={{ display: "inline-block", marginTop: 8, textDecoration: "none" }}>
+          🖊 지문 분석하기
+        </Link>
       </div>
 
       <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>

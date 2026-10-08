@@ -346,3 +346,448 @@ th {
   font-weight: 500;
   background: #ececE6;
 }
+
+/* ---- 지문 분석하기 (Excalidraw 같은 전체 화면 화이트보드) ---- */
+.wbx {
+  --wbx-primary: #6965db;
+  --wbx-primary-light: #e0dfff;
+  --wbx-ink: #1b1b1f;
+  --wbx-muted: #868e96;
+  --wbx-border: #e9ecef;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #f1f3f5;
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  font-family: var(--font-body);
+  color: var(--wbx-ink);
+}
+
+.wbx-paper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  background: #fff;
+  box-shadow: 0 0 0 1px #dee2e6, 0 4px 24px rgba(0, 0, 0, 0.06);
+}
+
+.wbx-passage {
+  position: absolute;
+}
+
+.wbx-title {
+  font-size: 26px;
+  margin-bottom: 20px;
+}
+
+.wbx-text {
+  white-space: pre-wrap;
+  font-size: 19px;
+  line-height: 2.3;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.wbx-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.wbx-surface {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+.wbx-island {
+  position: absolute;
+  z-index: 20;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--wbx-border), 0 1px 4px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 0, 0, 0.04);
+}
+
+.wbx button {
+  font-family: inherit;
+  color: inherit;
+}
+
+.wbx-icon-btn,
+.wbx-tool,
+.wbx-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.wbx-icon-btn:hover:not(:disabled),
+.wbx-tool:hover,
+.wbx-option:hover {
+  background: #f1f0ff;
+}
+
+.wbx-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.wbx-icon-btn.active,
+.wbx-tool.active,
+.wbx-option.active {
+  background: var(--wbx-primary-light);
+  color: #030064;
+}
+
+.wbx-menu-wrap {
+  position: absolute;
+  z-index: 30;
+  top: calc(12px + env(safe-area-inset-top));
+  left: calc(12px + env(safe-area-inset-left));
+}
+
+.wbx-menu-wrap > .wbx-island {
+  position: static;
+}
+
+.wbx-menu-wrap > .wbx-icon-btn {
+  width: 40px;
+  height: 40px;
+}
+
+.wbx-menu {
+  position: absolute !important;
+  top: 48px;
+  left: 0;
+  width: 240px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+}
+
+.wbx-menu-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 14px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.wbx-menu-item:hover:not(:disabled) {
+  background: #f1f0ff;
+}
+
+.wbx-menu-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.wbx-menu-item.danger {
+  color: #e03131 !important;
+}
+
+.wbx-menu-sub {
+  flex-basis: 100%;
+  padding-left: 30px;
+  font-size: 12px;
+  color: var(--wbx-muted);
+}
+
+.wbx-menu-sep {
+  height: 1px;
+  background: var(--wbx-border);
+  margin: 4px 0;
+}
+
+.wbx-toolbar {
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+}
+
+.wbx-tool {
+  position: relative;
+  width: 40px;
+  height: 40px;
+}
+
+.wbx-shortcut {
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+  font-size: 9px;
+  color: var(--wbx-muted);
+}
+
+.wbx-panel {
+  top: calc(64px + env(safe-area-inset-top));
+  left: calc(12px + env(safe-area-inset-left));
+  width: 204px;
+  padding: 12px;
+}
+
+.wbx-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.wbx-hide-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: none;
+  background: transparent;
+  font-size: 12px;
+  color: var(--wbx-muted) !important;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.wbx-hide-btn:hover {
+  background: #f1f0ff;
+}
+
+.wbx-panel-show {
+  top: calc(64px + env(safe-area-inset-top));
+  left: calc(12px + env(safe-area-inset-left));
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  cursor: pointer;
+}
+
+.wbx-panel-show-dot {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px var(--wbx-border);
+}
+
+.wbx-label {
+  font-size: 12px;
+  color: var(--wbx-muted);
+  margin: 10px 0 6px;
+}
+
+.wbx-color-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wbx-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--wbx-border);
+  margin: 0 2px;
+}
+
+.wbx-swatch {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wbx-swatch.active {
+  outline: 2px solid var(--wbx-primary);
+  outline-offset: 2px;
+}
+
+.wbx-swatch-current {
+  width: 28px;
+  height: 28px;
+}
+
+.wbx-picker-pop {
+  top: 0;
+  left: calc(100% + 8px);
+  width: 224px;
+  padding: 4px 12px 12px;
+}
+
+.wbx-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 24px);
+  gap: 4px;
+}
+
+.wbx-picker-row {
+  display: flex;
+  gap: 4px;
+}
+
+.wbx-picker-empty {
+  font-size: 12px;
+  color: var(--wbx-muted);
+  margin: 0;
+}
+
+.wbx-hex {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--wbx-border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
+.wbx-hex-preview {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+  flex-shrink: 0;
+}
+
+.wbx-hex-hash {
+  color: var(--wbx-muted);
+}
+
+.wbx-hex input {
+  border: none;
+  outline: none;
+  padding: 2px 0;
+  width: 100%;
+  font-family: ui-monospace, monospace;
+  font-size: 14px;
+  background: transparent;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.wbx-footer {
+  position: absolute;
+  z-index: 20;
+  left: calc(12px + env(safe-area-inset-left));
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  display: flex;
+  gap: 8px;
+}
+
+.wbx-group {
+  position: static;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+}
+
+.wbx-zoom-label {
+  min-width: 52px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.wbx-zoom-label:hover {
+  background: #f1f0ff;
+}
+
+.wbx-toast {
+  top: calc(64px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right));
+  max-width: 300px;
+  padding: 10px 32px 10px 12px;
+  font-size: 13px;
+}
+
+.wbx-toast-close {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  border: none;
+  background: transparent;
+  font-size: 18px;
+  cursor: pointer;
+  color: var(--wbx-muted) !important;
+}
+
+@media (max-width: 520px) {
+  .wbx-picker-pop {
+    top: calc(100% + 8px);
+    left: 0;
+  }
+
+  .wbx-toast {
+    top: auto;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    left: 12px;
+    right: 12px;
+    max-width: none;
+  }
+}
+
+/* 지문 고르기 목록 */
+.passage-pick-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  text-decoration: none;
+  color: inherit;
+}
+
+.passage-pick-item:last-child {
+  border-bottom: none;
+}
+
+.passage-preview {
+  font-size: 14px;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wb-badge {
+  display: inline-block;
+  font-size: 12px;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-left: 6px;
+  vertical-align: middle;
+}

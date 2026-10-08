@@ -22,10 +22,11 @@ service cloud.firestore {
       allow write: if request.auth != null;
     }
 
-    // 지문 즐겨찾기: 관리자가 수업 만들 때 재사용하는 용도라 학생에게는
-    // 노출되지 않으므로, 읽기/쓰기 모두 로그인한 관리자만 가능합니다.
+    // 지문 즐겨찾기: 학생 "지문 분석하기"에서 지문을 골라 보므로 읽기는 공개,
+    // 추가/수정/삭제는 로그인한 관리자만 가능합니다.
     match /passages/{passageId} {
-      allow read, write: if request.auth != null;
+      allow read: if true;
+      allow write: if request.auth != null;
     }
   }
 }
