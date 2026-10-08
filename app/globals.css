@@ -346,3 +346,176 @@ th {
   font-weight: 500;
   background: #ececE6;
 }
+
+/* ---- 지문 분석하기 (화이트보드) ---- */
+.page-wide {
+  max-width: 1000px;
+  padding: 24px 12px 64px;
+}
+
+.wb-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wb-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wb-btn {
+  font-family: var(--font-body);
+  font-size: 14px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper-raised);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.wb-btn.active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper-raised);
+}
+
+.wb-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.wb-sep {
+  width: 1px;
+  height: 24px;
+  background: var(--line);
+  margin: 0 4px;
+}
+
+.wb-swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid var(--paper-raised);
+  box-shadow: 0 0 0 1px var(--line);
+  cursor: pointer;
+  padding: 0;
+}
+
+.wb-swatch.active {
+  box-shadow: 0 0 0 3px var(--ink);
+}
+
+.wb-custom-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.wb-custom-color input {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.wb-hint {
+  font-size: 13px;
+  margin-left: 8px;
+}
+
+.wb-notice {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+
+.wb-viewport {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-raised);
+}
+
+.wb-board {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  background: #fff;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.wb-passage {
+  padding: 32px 40px 0;
+}
+
+.wb-title {
+  font-size: 24px;
+  margin-bottom: 20px;
+}
+
+.wb-text {
+  white-space: pre-wrap;
+  font-size: 19px;
+  line-height: 2.3;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.wb-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.passage-pick-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  text-decoration: none;
+  color: inherit;
+}
+
+.passage-pick-item:last-child {
+  border-bottom: none;
+}
+
+.passage-preview {
+  font-size: 14px;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wb-badge {
+  display: inline-block;
+  font-size: 12px;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 0 6px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
