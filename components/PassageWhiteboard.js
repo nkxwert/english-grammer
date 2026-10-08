@@ -53,7 +53,8 @@ const CANCEL_STROKE_MS = 400; // 두 번째 손가락이 이 시간 안에 닿�
 
 const PEN_QUICK = ["#1e1e1e", "#e03131", "#2f9e44", "#1971c2", "#f08c00"];
 const HL_QUICK = ["#ffd43b", "#69db7c", "#f783ac", "#4dabf7", "#ffa94d"];
-const WIDTHS = { pen: [2, 4, 7], hl: [14, 22, 32] };
+const WIDTHS = { pen: [2, 4, 7], hl: [14, 22, 32] }; // 빠른 선택 버튼 3개
+const WIDTH_RANGE = { pen: [1, 30], hl: [6, 60] }; // 슬라이더로 고를 수 있는 굵기 범위
 const WIDTH_LABELS = ["가늘게", "굵게", "아주 굵게"];
 const WIDTH_ICON = [1.5, 3, 5];
 
@@ -223,7 +224,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const [tool, setTool] = useState("pen");
   const [penColor, setPenColor] = useState(PEN_QUICK[1]);
   const [hlColor, setHlColor] = useState(HL_QUICK[0]);
-  const [widthIdx, setWidthIdx] = useState({ pen: 1, hl: 1 });
+  const [widths, setWidths] = useState({ pen: WIDTHS.pen[1], hl: WIDTHS.hl[1] });
   const [panelHidden, setPanelHidden] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -284,6 +285,10 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     setPenMode(!!prefs.penMode);
     setPanelHidden(!!prefs.panelHidden);
     if (prefs.moveNotes === false) setMoveNotes(false);
+    if (prefs.widths) {
+      const ok = (t) => Number.isFinite(prefs.widths[t]) && prefs.widths[t] >= WIDTH_RANGE[t][0] && prefs.widths[t] <= WIDTH_RANGE[t][1];
+      setWidths((prev) => ({ pen: ok("pen") ? prefs.widths.pen : prev.pen, hl: ok("hl") ? prefs.widths.hl : prev.hl }));
+    }
   }, []);
 
   useEffect(() => {
@@ -641,7 +646,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
         stroke: {
           tool: t,
           color: t === "hl" ? hlColor : penColor,
-          size: WIDTHS[t][widthIdx[t]],
+          size: widths[t],
           sl: e.pointerType === "mouse" ? STREAMLINE.mouse : STREAMLINE.pen,
           points: [toWorld(e.clientX, e.clientY)],
         },
@@ -897,6 +902,15 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     savePrefs({ penMode: next });
   }
 
+  // 펜·형광펜 굵기 (기기에 기억)
+  function setWidth(t, value) {
+    setWidths((prev) => {
+      const next = { ...prev, [t]: value };
+      savePrefs({ widths: next });
+      return next;
+    });
+  }
+
   function setPanel(hidden) {
     setPanelHidden(hidden);
     setPickerOpen(false);
@@ -1137,21 +1151,34 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
                   />
                 </div>
 
-                <div className="wbx-label">획 굵기</div>
+                <div className="wbx-label">
+                  획 굵기 <span className="wbx-value">{widths[tool]}</span>
+                </div>
                 <div className="wbx-color-row">
                   {WIDTH_LABELS.map((label, i) => (
                     <button
                       key={label}
                       type="button"
-                      className={`wbx-option${widthIdx[tool] === i ? " active" : ""}`}
+                      className={`wbx-option${widths[tool] === WIDTHS[tool][i] ? " active" : ""}`}
                       title={label}
                       aria-label={label}
-                      onClick={() => setWidthIdx((prev) => ({ ...prev, [tool]: i }))}
+                      onClick={() => setWidth(tool, WIDTHS[tool][i])}
                     >
                       <StrokeWidthIcon width={WIDTH_ICON[i]} />
                     </button>
                   ))}
                 </div>
+                <input
+                  type="range"
+                  className="wbx-range"
+                  style={{ marginTop: 8 }}
+                  min={WIDTH_RANGE[tool][0]}
+                  max={WIDTH_RANGE[tool][1]}
+                  step={1}
+                  value={widths[tool]}
+                  aria-label="획 굵기"
+                  onChange={(e) => setWidth(tool, Number(e.target.value))}
+                />
 
                 {pickerOpen && (
                   <div className="wbx-island wbx-picker-pop">
