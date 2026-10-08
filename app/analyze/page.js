@@ -5,12 +5,11 @@ import Link from "next/link";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { readWithRecovery } from "@/lib/firestoreRead";
-import { sortLessons } from "@/lib/sortByOrder";
-import { lessonPassages, passageTitle } from "@/lib/lessonPassages";
+import { sortPassages } from "@/lib/sortByOrder";
 import { hasBoard, whiteboardKey } from "@/lib/whiteboardStorage";
 import LoadingOverlay from "@/components/LoadingOverlay";
 
-// 학생이 화이트보드로 분석할 지문을 고르는 화면
+// 학생이 화이트보드로 분석할 지문을 고르는 화면 (관리자 "지문 즐겨찾기"의 모든 지문)
 export default function AnalyzeList() {
   const [items, setItems] = useState(undefined); // undefined = 로딩 중
   const [loadError, setLoadError] = useState("");
@@ -18,24 +17,17 @@ export default function AnalyzeList() {
   useEffect(() => {
     (async () => {
       try {
-        const snap = await readWithRecovery(() => getDocs(collection(db, "lessons")));
-        const lessons = snap.docs
+        const snap = await readWithRecovery(() => getDocs(collection(db, "passages")));
+        const list = snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
-          .filter((l) => !l.hidden);
-        lessons.sort(sortLessons);
-        const list = [];
-        for (const l of lessons) {
-          const passages = lessonPassages(l);
-          passages.forEach((text, i) => {
-            list.push({
-              key: `${l.id}:${i}`,
-              href: `/analyze/${l.id}/${i}`,
-              title: passageTitle(l, i, passages.length),
-              preview: text.slice(0, 160),
-              hasNotes: hasBoard(whiteboardKey(l.id, i)),
-            });
-          });
-        }
+          .filter((p) => String(p.content || "").trim())
+          .sort(sortPassages)
+          .map((p) => ({
+            id: p.id,
+            title: p.title || "제목 없는 지문",
+            preview: String(p.content).trim().slice(0, 160),
+            hasNotes: hasBoard(whiteboardKey(p.id)),
+          }));
         setItems(list);
       } catch (err) {
         console.error(err);
@@ -74,7 +66,7 @@ export default function AnalyzeList() {
         ) : (
           <div className="card">
             {items.map((it) => (
-              <Link key={it.key} href={it.href} className="passage-pick-item">
+              <Link key={it.id} href={`/analyze/${it.id}`} className="passage-pick-item">
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 500 }}>
                     {it.title}
