@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import Link from "next/link";
-import getStroke from "perfect-freehand";
+import { getStrokePoints } from "perfect-freehand";
 import { loadBoard, saveBoard, loadPrefs, savePrefs } from "@/lib/whiteboardStorage";
 import WhiteboardColorPicker from "@/components/WhiteboardColorPicker";
 import {
@@ -136,35 +136,40 @@ function boardReducer(state, action) {
   }
 }
 
-// ---- 펜 선 모양: Excalidraw와 같은 perfect-freehand로, 필압은 끈 상태처럼 굵기가 일정한 선을 그립니다.
-// streamline(펜을 따라가는 느슨함)은 Excalidraw 기본값 0.5보다 낮춥니다. 0.5면 빠르게 쓸 때 모서리가
-// 깎여 글자가 뭉개지고, 0.25 정도면 글자 모양은 살면서 손떨림도 거의 안 보입니다.
-function strokeOutline(s, last) {
-  return getStroke(
-    s.points.map((p) => [p[0], p[1]]),
-    {
-      size: s.size,
-      thinning: 0,
-      smoothing: 0.5,
-      streamline: 0.25,
-      simulatePressure: false,
-      start: { cap: true },
-      end: { cap: true },
-      last,
-    }
+// ---- 펜 선 모양: 굵기가 일정한 선 (Excalidraw에서 필압을 끈 상태처럼)
+// 1) perfect-freehand의 getStrokePoints로 펜 경로만 부드럽게 다듬고 (streamline 0.25: 0.5면 빠르게 쓸 때
+//    모서리가 깎여 글자가 뭉개짐)
+// 2) 선 굵기의 절반보다 가까운 점은 건너뛰어 손떨림과 꺾이는 곳의 작은 고리를 없앤 뒤
+// 3) 가운데 선을 둥근 이음/끝으로 일정한 굵기로 그립니다.
+// 외곽선을 계산해 채우는 방식(getStroke)은 ㅅ처럼 급하게 꺾이는 곳에 동그란 덩어리가 생겨서 쓰지 않습니다.
+function strokeCenterline(s, last) {
+  const pts = getStrokePoints(s.points.map((p) => [p[0], p[1]]), { size: s.size, streamline: 0.25, last }).map(
+    (sp) => sp.point
   );
+  if (pts.length < 3) return pts.length ? pts : s.points;
+  const minGap = s.size * 0.5;
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const l = out[out.length - 1];
+    if (i === pts.length - 1 || Math.hypot(pts[i][0] - l[0], pts[i][1] - l[1]) >= minGap) out.push(pts[i]);
+  }
+  return out;
 }
 
-function outlineToPath(pts) {
+function centerlineToPath(pts) {
   const path = new Path2D();
-  if (!pts.length) return path;
   path.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 0; i < pts.length; i++) {
+  if (pts.length === 1) {
+    path.lineTo(pts[0][0] + 0.01, pts[0][1]); // 점 하나: 둥근 끝으로 동그란 점이 찍힘
+    return path;
+  }
+  for (let i = 1; i < pts.length - 1; i++) {
     const [x0, y0] = pts[i];
-    const [x1, y1] = pts[(i + 1) % pts.length];
+    const [x1, y1] = pts[i + 1];
     path.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2);
   }
-  path.closePath();
+  const last = pts[pts.length - 1];
+  path.lineTo(last[0], last[1]);
   return path;
 }
 
@@ -174,13 +179,17 @@ function drawStroke(ctx, s, live = false) {
   if (!s.points.length) return;
   let path = live ? null : pathCache.get(s);
   if (!path) {
-    path = outlineToPath(strokeOutline(s, !live));
+    path = centerlineToPath(strokeCenterline(s, !live));
     if (!live) pathCache.set(s, path);
   }
   ctx.save();
+  // 형광펜은 한 획을 한 번에 칠해서, 획이 자기 자신과 겹친 곳도 더 진해지지 않습니다.
   ctx.globalAlpha = s.tool === "hl" ? 0.4 : 1;
-  ctx.fillStyle = s.color;
-  ctx.fill(path);
+  ctx.strokeStyle = s.color;
+  ctx.lineWidth = s.size;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.stroke(path);
   ctx.restore();
 }
 
