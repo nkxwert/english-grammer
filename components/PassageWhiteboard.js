@@ -30,20 +30,21 @@ import {
 // - 종이(paper)는 무한하지 않은 큰 종이 한 장입니다. 지문(제목+본문)은 HTML 글자로 종이 위에
 //   놓이고, 그 위에 화면 크기의 투명 캔버스를 겹쳐 필기를 그립니다. 지문은 캔버스에 그린 게
 //   아니라서 지우개나 "필기 전체 지우기"로 절대 지워지지 않습니다.
-// - 지문은 항상 같은 폭(TEXT_W)으로 줄바꿈한 뒤, 위치(x, y)와 가로·세로 배율(sx, sy)로 통째로
-//   옮기고 늘립니다. 장평 = sx / sy. 줄바꿈이 바뀌지 않으니 지문 위 필기도 같은 비율로 따라
-//   움직이면 글자에 딱 맞게 남습니다.
+// - 지문은 항상 같은 폭(TEXT_W)으로 줄바꿈한 뒤, 위치(x, y)와 배율(s)로 통째로 옮기고 키웁니다.
+//   줄 간격(lh)을 바꿔도 줄바꿈은 그대로라, 지문 위 필기도 자기 줄을 따라 움직이면 글자에 맞게 남습니다.
 // - 필기 좌표는 종이 기준(world) 좌표로 저장합니다. 화면 좌표 = world * z + (x, y)
 const TEXT_W = 720;
 const MARGIN_X = 900; // 지문 양옆 여백 (필기할 수 있는 가로 공간)
 const PASSAGE_TOP = 80;
 const BOTTOM_SPACE = 900; // 지문 아래 여백
 const PAPER_W = TEXT_W + MARGIN_X * 2;
-const DEFAULT_PASSAGE = { x: MARGIN_X, y: PASSAGE_TOP, sx: 1, sy: 1 };
+const DEFAULT_LH = 2.3; // 기본 줄 간격 (글자 크기의 2.3배)
+const TEXT_FONT_PX = 19; // 본문 글자 크기 (globals.css .wbx-text와 같게)
+const DEFAULT_PASSAGE = { x: MARGIN_X, y: PASSAGE_TOP, s: 1, lh: DEFAULT_LH };
 const SIZE_MIN = 0.4;
 const SIZE_MAX = 4;
-const STRETCH_MIN = 0.5; // 장평 50%
-const STRETCH_MAX = 2; // 장평 200%
+const LH_MIN = 1.2;
+const LH_MAX = 4;
 const MAX_Z = 5;
 const MAX_HISTORY = 100;
 const ERASER_RADIUS = 10; // 화면 기준 px
@@ -52,7 +53,7 @@ const CANCEL_STROKE_MS = 400; // 두 번째 손가락이 이 시간 안에 닿�
 
 const PEN_QUICK = ["#1e1e1e", "#e03131", "#2f9e44", "#1971c2", "#f08c00"];
 const HL_QUICK = ["#ffd43b", "#69db7c", "#f783ac", "#4dabf7", "#ffa94d"];
-const WIDTHS = { pen: [3, 5, 9], hl: [14, 22, 32] };
+const WIDTHS = { pen: [2, 4, 7], hl: [14, 22, 32] };
 const WIDTH_LABELS = ["가늘게", "굵게", "아주 굵게"];
 const WIDTH_ICON = [1.5, 3, 5];
 
@@ -65,14 +66,13 @@ const TOOLS = [
 ];
 const SHORTCUTS = { h: "move", v: "select", p: "pen", m: "hl", e: "eraser" };
 
-// 지문 손잡이: 모서리는 크기(비율 유지), 양옆은 장평
+// 지문 손잡이: 모서리는 크기(비율 유지), 아래 가운데는 줄 간격
 const HANDLES = [
   { key: "nw", fx: 0, fy: 0, cursor: "nwse-resize" },
   { key: "ne", fx: 1, fy: 0, cursor: "nesw-resize" },
   { key: "sw", fx: 0, fy: 1, cursor: "nesw-resize" },
   { key: "se", fx: 1, fy: 1, cursor: "nwse-resize" },
-  { key: "w", fx: 0, fy: 0.5, cursor: "ew-resize" },
-  { key: "e", fx: 1, fy: 0.5, cursor: "ew-resize" },
+  { key: "s", fx: 0.5, fy: 1, cursor: "ns-resize" },
 ];
 
 const ERASER_CURSOR =
@@ -85,13 +85,15 @@ function clamp(v, lo, hi) {
 }
 
 function isDefaultPassage(p) {
-  return p.x === DEFAULT_PASSAGE.x && p.y === DEFAULT_PASSAGE.y && p.sx === 1 && p.sy === 1;
+  return p.x === DEFAULT_PASSAGE.x && p.y === DEFAULT_PASSAGE.y && p.s === 1 && p.lh === DEFAULT_LH;
 }
 
 function validPassage(p) {
-  return p && ["x", "y", "sx", "sy"].every((k) => Number.isFinite(p[k])) && p.sx > 0 && p.sy > 0
-    ? { x: p.x, y: p.y, sx: p.sx, sy: p.sy }
-    : DEFAULT_PASSAGE;
+  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return DEFAULT_PASSAGE;
+  // 예전 버전은 가로·세로 배율(sx, sy)로 저장했으므로 세로 배율을 크기로 씁니다.
+  const s = Number.isFinite(p.s) ? p.s : Number.isFinite(p.sy) ? p.sy : 1;
+  const lh = Number.isFinite(p.lh) ? p.lh : DEFAULT_LH;
+  return s > 0 && lh > 0 ? { x: p.x, y: p.y, s, lh } : DEFAULT_PASSAGE;
 }
 
 // 되돌리기 기록은 "필기 + 지문 위치/크기"를 한 묶음으로 남깁니다.
@@ -134,37 +136,17 @@ function boardReducer(state, action) {
   }
 }
 
-// ---- 펜 선 모양: Excalidraw와 같은 perfect-freehand로 손떨림을 줄이고 필압처럼 굵기를 바꿉니다.
-// 손떨림처럼 잘게 흔들리는 부분만 이웃 점들과 평균 내어 펴 줍니다. (선 모양과 양 끝은 그대로)
-const SMOOTH_WEIGHTS = [1, 2, 3, 2, 1];
-function smoothPoints(pts) {
-  if (pts.length < 5) return pts;
-  const half = 2;
-  return pts.map((p, i) => {
-    if (i < half || i >= pts.length - half) return p;
-    let x = 0, y = 0, w = 0;
-    for (let k = -half; k <= half; k++) {
-      const q = pts[i + k];
-      const wk = SMOOTH_WEIGHTS[k + half];
-      x += q[0] * wk;
-      y += q[1] * wk;
-      w += wk;
-    }
-    return [x / w, y / w, p[2]];
-  });
-}
-
+// ---- 펜 선 모양: Excalidraw와 같은 perfect-freehand를 Excalidraw 기본값(smoothing·streamline 0.5)으로
+// 쓰되, 필압은 끈 상태처럼 굵기가 일정한 선으로 그립니다.
 function strokeOutline(s, last) {
-  const hl = s.tool === "hl";
   return getStroke(
-    smoothPoints(s.points).map((p) => [p[0], p[1], p[2] ?? 0.5]),
+    s.points.map((p) => [p[0], p[1]]),
     {
       size: s.size,
-      thinning: hl ? 0 : 0.6,
+      thinning: 0,
       smoothing: 0.5,
-      streamline: hl ? 0.7 : 0.6,
-      simulatePressure: !hl && !s.pressure,
-      easing: (t) => Math.sin((t * Math.PI) / 2),
+      streamline: 0.5,
+      simulatePressure: false,
       start: { cap: true },
       end: { cap: true },
       last,
@@ -231,8 +213,9 @@ function strokeCenter(s) {
   return [(minX + maxX) / 2, (minY + maxY) / 2];
 }
 
+// baseH: 지금 줄 간격으로 배치했을 때, 배율 적용 전 지문 높이
 function passageBox(p, baseH) {
-  return { x: p.x, y: p.y, w: TEXT_W * p.sx, h: baseH * p.sy };
+  return { x: p.x, y: p.y, w: TEXT_W * p.s, h: baseH * p.s };
 }
 
 export default function PassageWhiteboard({ storageKey, title, text, backHref }) {
@@ -254,6 +237,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const [hoverCursor, setHoverCursor] = useState(null);
   const [zoomPct, setZoomPct] = useState(100);
   const [baseH, setBaseH] = useState(600); // 배율 적용 전 지문 높이
+  const textTopRef = useRef(80); // 지문 안에서 본문이 시작하는 위치 (제목 아래, 배율 적용 전)
 
   const { strokes, passage } = board.present;
   const box = passageBox(passage, baseH);
@@ -272,6 +256,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const surfaceRef = useRef(null);
   const paperRef = useRef(null);
   const passageRef = useRef(null);
+  const textRef = useRef(null);
   const mainCanvasRef = useRef(null);
   const liveCanvasRef = useRef(null);
 
@@ -292,7 +277,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const spaceRef = useRef(false);
   const pointersRef = useRef(new Map()); // 화면에 닿아 있는 손가락/펜/마우스
   const gestureRef = useRef(null); // 지금 하고 있는 동작 (그리기/지우기/이동/두 손가락/지문 옮기기)
-  const sliderSnapRef = useRef(null); // 지문 크기·장평 슬라이더를 움직이기 시작한 순간의 상태
+  const sliderSnapRef = useRef(null); // 지문 크기·줄 간격 슬라이더를 움직이기 시작한 순간의 상태
   const fittedRef = useRef(false);
   const rafRef = useRef(0);
   const dirtyRef = useRef({ main: false, live: false });
@@ -456,6 +441,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
       }
       baseHRef.current = ps.offsetHeight;
       setBaseH(ps.offsetHeight);
+      if (textRef.current) textTopRef.current = textRef.current.offsetTop;
       setView(viewRef.current);
     };
     measure();
@@ -481,37 +467,55 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     requestPaint(true, false);
   }, [strokes, requestPaint]);
 
-  // ---- 지문 옮기기/크기/장평 ----
+  // ---- 지문 옮기기/크기/줄 간격 ----
   function passageSnapshot() {
     const cur = presentRef.current;
     const b = passageBox(cur.passage, baseHRef.current);
     const pad = 16;
-    const attached = new Set();
+    const attached = new Map(); // 지문 위 필기 번호 → 필기 가운데 좌표
     if (moveNotesRef.current) {
       cur.strokes.forEach((s, i) => {
         const [cx, cy] = strokeCenter(s);
-        if (cx >= b.x - pad && cx <= b.x + b.w + pad && cy >= b.y - pad && cy <= b.y + b.h + pad) attached.add(i);
+        if (cx >= b.x - pad && cx <= b.x + b.w + pad && cy >= b.y - pad && cy <= b.y + b.h + pad) attached.set(i, cy);
       });
     }
-    return { before: cur, passage: cur.passage, attached };
+    return { before: cur, passage: cur.passage, attached, baseH: baseHRef.current, textTop: textTopRef.current };
   }
 
-  // 지문을 next로 바꾸고, 지문 위에 있던 필기도 같은 비율로 옮깁니다.
+  // 지문을 next로 바꾸고, 지문 위에 있던 필기도 따라 옮깁니다.
+  // - 크기: 지문과 같은 비율로 확대/축소
+  // - 줄 간격: 필기 모양은 그대로 두고, 필기가 있던 줄이 내려간(올라간) 만큼만 위아래로 이동
   function applyPassage(snap, nextRaw) {
     const r4 = (v) => Math.round(v * 10000) / 10000;
-    const next = { x: r4(nextRaw.x), y: r4(nextRaw.y), sx: r4(nextRaw.sx), sy: r4(nextRaw.sy) };
+    const next = {
+      x: r4(nextRaw.x),
+      y: r4(nextRaw.y),
+      s: r4(nextRaw.s),
+      lh: Math.round(nextRaw.lh * 100) / 100,
+    };
     const p0 = snap.passage;
-    const fx = next.sx / p0.sx;
-    const fy = next.sy / p0.sy;
-    const map = ([x, y, ...rest]) => [
-      Math.round((next.x + (x - p0.x) * fx) * 10) / 10,
-      Math.round((next.y + (y - p0.y) * fy) * 10) / 10,
-      ...rest,
-    ];
+    const f = next.s / p0.s;
+    const lhRatio = next.lh / p0.lh;
+    const textTopW = p0.y + snap.textTop * p0.s;
+    const line0 = TEXT_FONT_PX * p0.lh * p0.s; // 줄 하나의 높이 (world)
+    const r1 = (v) => Math.round(v * 10) / 10;
     const strokesNext = snap.attached.size
-      ? snap.before.strokes.map((s, i) =>
-          snap.attached.has(i) ? { ...s, points: s.points.map(map), size: s.size * fy } : s
-        )
+      ? snap.before.strokes.map((s, i) => {
+          if (!snap.attached.has(i)) return s;
+          // 필기가 있던 줄 번호를 찾아, 그 줄이 움직인 만큼만 옮깁니다. (줄 안에서의 위치는 그대로)
+          const cy = snap.attached.get(i);
+          const k = cy > textTopW ? Math.floor((cy - textTopW) / line0) : -1;
+          const dy = k >= 0 ? (k + 0.5) * line0 * (lhRatio - 1) : 0;
+          return {
+            ...s,
+            points: s.points.map(([x, y, ...rest]) => [
+              r1(next.x + (x - p0.x) * f),
+              r1(next.y + (y + dy - p0.y) * f),
+              ...rest,
+            ]),
+            size: s.size * f,
+          };
+        })
       : snap.before.strokes;
     const present = { strokes: strokesNext, passage: next };
     presentRef.current = present;
@@ -520,18 +524,18 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
 
   function passageFromDrag(g, [px, py]) {
     const p0 = g.snap.passage;
-    const bh = baseHRef.current;
-    const w0 = TEXT_W * p0.sx;
-    const h0 = bh * p0.sy;
+    const bh = g.snap.baseH;
+    const w0 = TEXT_W * p0.s;
+    const h0 = bh * p0.s;
     if (g.mode === "move") {
       return { ...p0, x: p0.x + px - g.start[0], y: p0.y + py - g.start[1] };
     }
-    if (g.mode === "e" || g.mode === "w") {
-      // 양옆 손잡이: 글자 높이는 그대로, 가로만 늘리기 = 장평
-      const anchorX = g.mode === "e" ? p0.x : p0.x + w0;
-      const w1 = g.mode === "e" ? px - anchorX : anchorX - px;
-      const sx = clamp(w1 / TEXT_W, p0.sy * STRETCH_MIN, p0.sy * STRETCH_MAX);
-      return { ...p0, sx, x: g.mode === "e" ? anchorX : anchorX - TEXT_W * sx };
+    if (g.mode === "s") {
+      // 아래 손잡이: 본문 높이가 손잡이를 따라오도록 줄 간격을 바꿉니다. (본문 높이 ∝ 줄 간격)
+      const top = g.snap.textTop * p0.s;
+      const textH0 = Math.max(1, h0 - top);
+      const textH1 = py - p0.y - top;
+      return { ...p0, lh: clamp((p0.lh * textH1) / textH0, LH_MIN, LH_MAX) };
     }
     // 모서리 손잡이: 반대쪽 모서리를 고정하고 가로세로 같은 비율로 키우기
     const h = HANDLES.find((hd) => hd.key === g.mode);
@@ -541,10 +545,9 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     const ay = h.fy ? p0.y : p0.y + h0;
     const vx = (px - ax) * dirx;
     const vy = (py - ay) * diry;
-    const f = clamp((vx * w0 + vy * h0) / (w0 * w0 + h0 * h0), SIZE_MIN / p0.sy, SIZE_MAX / p0.sy);
-    const sx = p0.sx * f;
-    const sy = p0.sy * f;
-    return { x: h.fx ? ax : ax - TEXT_W * sx, y: h.fy ? ay : ay - bh * sy, sx, sy };
+    const f = clamp((vx * w0 + vy * h0) / (w0 * w0 + h0 * h0), SIZE_MIN / p0.s, SIZE_MAX / p0.s);
+    const sNext = p0.s * f;
+    return { ...p0, x: h.fx ? ax : ax - TEXT_W * sNext, y: h.fy ? ay : ay - bh * sNext, s: sNext };
   }
 
   // world 좌표가 지문 손잡이/지문 위인지
@@ -558,17 +561,11 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     return null;
   }
 
-  // 패널의 크기·장평 슬라이더 (지문 왼쪽 위 기준)
+  // 패널의 크기·줄 간격 슬라이더 (지문 왼쪽 위 기준)
   function handleSlider(kind, value) {
     if (!sliderSnapRef.current) sliderSnapRef.current = passageSnapshot();
-    const snap = sliderSnapRef.current;
     const cur = presentRef.current.passage;
-    const stretch = cur.sx / cur.sy;
-    const next =
-      kind === "size"
-        ? { ...cur, sy: value, sx: value * stretch }
-        : { ...cur, sx: cur.sy * value };
-    applyPassage(snap, next);
+    applyPassage(sliderSnapRef.current, kind === "size" ? { ...cur, s: value } : { ...cur, lh: value });
   }
 
   function commitSlider() {
@@ -634,19 +631,12 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     }
   }
 
-  function pointFromEvent(ev, withPressure) {
-    const p = toWorld(ev.clientX, ev.clientY);
-    if (withPressure) p.push(Math.round((ev.pressure || 0.5) * 100) / 100);
-    return p;
-  }
-
   function startDraw(e) {
     const t = toolRef.current;
     if (t === "eraser") {
       gestureRef.current = { kind: "erase", id: e.pointerId, pointerType: e.pointerType, before: presentRef.current, start: Date.now() };
       eraseAt([toWorld(e.clientX, e.clientY)]);
     } else {
-      const pressure = e.pointerType === "pen";
       gestureRef.current = {
         kind: "draw",
         id: e.pointerId,
@@ -656,8 +646,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
           tool: t,
           color: t === "hl" ? hlColor : penColor,
           size: WIDTHS[t][widthIdx[t]],
-          ...(pressure ? { pressure: true } : {}),
-          points: [pointFromEvent(e, pressure)],
+          points: [toWorld(e.clientX, e.clientY)],
         },
       };
       requestPaint(false, true);
@@ -766,7 +755,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
         const list = g.stroke.points;
         const minGap = 0.5 / viewRef.current.z;
         for (const ev of evs) {
-          const p = pointFromEvent(ev, !!g.stroke.pressure);
+          const p = toWorld(ev.clientX, ev.clientY);
           const last = list[list.length - 1];
           if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= minGap) list.push(p);
         }
@@ -924,8 +913,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const quick = tool === "hl" ? HL_QUICK : PEN_QUICK;
   const z = zoomPct / 100;
   const handleSize = HANDLE_PX / z;
-  const stretchPct = Math.round((passage.sx / passage.sy) * 100);
-  const sizePct = Math.round(passage.sy * 100);
+  const sizePct = Math.round(passage.s * 100);
 
   const cursor =
     tool === "move" || spaceDown
@@ -947,11 +935,13 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
             left: passage.x,
             top: passage.y,
             width: TEXT_W,
-            transform: `scale(${passage.sx}, ${passage.sy})`,
+            transform: `scale(${passage.s})`,
           }}
         >
           <h2 className="wbx-title">{title}</h2>
-          <div className="wbx-text">{text}</div>
+          <div ref={textRef} className="wbx-text" style={{ lineHeight: passage.lh }}>
+            {text}
+          </div>
         </div>
         {tool === "select" && (
           <div
@@ -1048,7 +1038,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
         ))}
       </div>
 
-      {/* 왼쪽: 색·굵기 패널 (펜, 형광펜) / 지문 크기·장평 패널 (지문 옮기기) */}
+      {/* 왼쪽: 색·굵기 패널 (펜, 형광펜) / 지문 크기·줄 간격 패널 (지문 옮기기) */}
       {hasPanel &&
         (panelHidden ? (
           <button
@@ -1073,7 +1063,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
 
             {tool === "select" ? (
               <>
-                <p className="wbx-panel-hint">지문을 끌어서 옮기세요. 모서리 손잡이는 크기, 양옆 손잡이는 장평이에요.</p>
+                <p className="wbx-panel-hint">지문을 끌어서 옮기세요. 모서리 손잡이는 크기, 아래 손잡이는 줄 간격이에요.</p>
                 <div className="wbx-label">
                   크기 <span className="wbx-value">{sizePct}%</span>
                 </div>
@@ -1091,17 +1081,17 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
                   onBlur={commitSlider}
                 />
                 <div className="wbx-label">
-                  장평 <span className="wbx-value">{stretchPct}%</span>
+                  줄 간격 <span className="wbx-value">{passage.lh.toFixed(1)}배</span>
                 </div>
                 <input
                   type="range"
                   className="wbx-range"
-                  min={STRETCH_MIN * 100}
-                  max={STRETCH_MAX * 100}
-                  step={5}
-                  value={stretchPct}
-                  aria-label="지문 장평"
-                  onChange={(e) => handleSlider("stretch", Number(e.target.value) / 100)}
+                  min={LH_MIN}
+                  max={LH_MAX}
+                  step={0.1}
+                  value={passage.lh}
+                  aria-label="지문 줄 간격"
+                  onChange={(e) => handleSlider("lh", Number(e.target.value))}
                   onPointerUp={commitSlider}
                   onKeyUp={commitSlider}
                   onBlur={commitSlider}
