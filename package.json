@@ -10,7 +10,6 @@
   "dependencies": {
     "firebase": "^10.12.4",
     "next": "15.5.9",
-    "perfect-freehand": "1.2.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   }

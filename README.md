@@ -413,5 +413,6 @@ AI 채점도 같은 목록을 기준으로 설명 용어를 맞춰서 사용합�
   - 펜 선을 Excalidraw와 같은 perfect-freehand(기본값 smoothing·streamline 0.5)로 그림, 필압 끈 상태처럼 굵기 일정
   - 펜 점을 Excalidraw처럼 화면 갱신마다 한 번씩만 받아 펜 끝 떨림으로 선이 우글우글하던 문제 해결
   - 빠르게 쓸 때 모서리가 깎여 글자가 뭉개지던 문제: streamline 0.5 → 0.25
+  - 펜 선을 최신 Excalidraw의 pressure 끔(굵기 일정) 계산(laser-pointer, MIT)으로 교체: ㅅ처럼 급하게 꺾이는 곳은 둥근 이음으로 채워 덩어리가 생기지 않음, streamline 펜 0.2·마우스 0.5 (perfect-freehand 제거)
   - 필기는 학생 기기 브라우저(localStorage)에만 자동 저장 (Firestore 사용 안 함)
   - ⚠ firestore.rules 변경(지문 즐겨찾기 읽기 공개) → Firebase 콘솔에 다시 게시 필요

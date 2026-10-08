@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import Link from "next/link";
-import getStroke from "perfect-freehand";
+import { LaserPointer } from "@/lib/laserPointer";
 import { loadBoard, saveBoard, loadPrefs, savePrefs } from "@/lib/whiteboardStorage";
 import WhiteboardColorPicker from "@/components/WhiteboardColorPicker";
 import {
@@ -136,34 +136,29 @@ function boardReducer(state, action) {
   }
 }
 
-// ---- 펜 선 모양: Excalidraw와 같은 perfect-freehand로, 필압은 끈 상태처럼 굵기가 일정한 선을 그립니다.
-// streamline(펜을 따라가는 느슨함)은 Excalidraw 기본값 0.5보다 낮춥니다. 0.5면 빠르게 쓸 때 모서리가
-// 깎여 글자가 뭉개지고, 0.25 정도면 글자 모양은 살면서 손떨림도 거의 안 보입니다.
-function strokeOutline(s, last) {
-  return getStroke(
-    s.points.map((p) => [p[0], p[1]]),
-    {
-      size: s.size,
-      thinning: 0,
-      smoothing: 0.5,
-      streamline: 0.25,
-      simulatePressure: false,
-      start: { cap: true },
-      end: { cap: true },
-      last,
-    }
-  );
+// ---- 펜 선 모양: Excalidraw에서 pressure를 끈 상태(굵기 일정)와 같은 계산(lib/laserPointer.js)으로
+// 외곽선을 만들고 채웁니다. 펜을 따라가는 느슨함(streamline)도 Excalidraw와 같게 펜·손가락 0.2, 마우스 0.5.
+const STREAMLINE = { pen: 0.2, mouse: 0.5 };
+
+function strokeOutline(s) {
+  const lp = new LaserPointer({ size: s.size / 2, streamline: s.sl ?? STREAMLINE.pen });
+  for (const p of s.points) lp.addPoint([p[0], p[1], 1]);
+  return lp.getStrokeOutline();
 }
 
+// Excalidraw의 getSvgPathFromStroke와 같은 방식: 외곽선 점들 사이를 중간점 기준 곡선으로 잇기
 function outlineToPath(pts) {
   const path = new Path2D();
   if (!pts.length) return path;
   path.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 0; i < pts.length; i++) {
+  for (let i = 0; i < pts.length - 1; i++) {
     const [x0, y0] = pts[i];
-    const [x1, y1] = pts[(i + 1) % pts.length];
+    const [x1, y1] = pts[i + 1];
     path.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2);
   }
+  const [lx, ly] = pts[pts.length - 1];
+  path.quadraticCurveTo(lx, ly, (lx + pts[0][0]) / 2, (ly + pts[0][1]) / 2);
+  path.lineTo(pts[0][0], pts[0][1]);
   path.closePath();
   return path;
 }
@@ -174,7 +169,7 @@ function drawStroke(ctx, s, live = false) {
   if (!s.points.length) return;
   let path = live ? null : pathCache.get(s);
   if (!path) {
-    path = outlineToPath(strokeOutline(s, !live));
+    path = outlineToPath(strokeOutline(s));
     if (!live) pathCache.set(s, path);
   }
   ctx.save();
@@ -647,6 +642,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
           tool: t,
           color: t === "hl" ? hlColor : penColor,
           size: WIDTHS[t][widthIdx[t]],
+          sl: e.pointerType === "mouse" ? STREAMLINE.mouse : STREAMLINE.pen,
           points: [toWorld(e.clientX, e.clientY)],
         },
       };
@@ -751,12 +747,12 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
 
     if ((g.kind === "draw" || g.kind === "erase") && g.id === e.pointerId) {
       if (g.kind === "draw") {
-        // Excalidraw처럼 화면이 갱신될 때 한 번씩만 점을 받습니다. 펜이 보내는 촘촘한 점
-        // (getCoalescedEvents)까지 다 쓰면 펜 끝의 미세한 떨림이 그대로 남아 선이 우글우글해집니다.
+        // Excalidraw처럼 화면이 갱신될 때 한 번씩만 점을 받고(촘촘한 getCoalescedEvents는 쓰지 않음),
+        // 바로 앞 점과 똑같은 점만 버립니다.
         const list = g.stroke.points;
         const p = toWorld(e.clientX, e.clientY);
         const last = list[list.length - 1];
-        if (Math.hypot(p[0] - last[0], p[1] - last[1]) >= 1 / viewRef.current.z) list.push(p);
+        if (p[0] !== last[0] || p[1] !== last[1]) list.push(p);
         requestPaint(false, true);
       } else {
         // 지우개는 빨리 문질러도 빠짐없이 지우도록 촘촘한 점까지 씁니다.
