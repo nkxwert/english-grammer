@@ -575,7 +575,7 @@ export default function LessonPractice() {
       {grading && (
         <LoadingOverlay
           label={`채점 중입니다 (${completedCount}/${totalCount})`}
-          sublabel={`${elapsedMs}ms`}
+          sublabel={`${(elapsedMs / 1000).toFixed(1)}초`}
         />
       )}
 
