@@ -405,18 +405,24 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
 
   // ---- 화면 이동/확대 (view) ----
+  // 지금 보드에서 가능한 가장 작은 배율 (한정된 종이는 종이 전체가 화면에 들어오는 정도까지)
+  const minZoom = useCallback(() => {
+    if (infiniteRef.current) return 0.1;
+    const { w, h } = sizeRef.current;
+    return Math.min(1, Math.min(w / paperWRef.current, h / paperHRef.current) * 0.9);
+  }, []);
+
   const clampView = useCallback((v) => {
     const { w, h } = sizeRef.current;
-    if (infiniteRef.current) return { x: v.x, y: v.y, z: clamp(v.z, 0.1, MAX_Z) };
+    const z = clamp(v.z, minZoom(), MAX_Z);
+    if (infiniteRef.current) return { x: v.x, y: v.y, z };
     const ph = paperHRef.current;
     const pw = paperWRef.current;
-    const minZ = Math.min(1, Math.min(w / pw, h / ph) * 0.9);
-    const z = clamp(v.z, minZ, MAX_Z);
     // 종이가 화면 가운데를 벗어나지 않게 해서 지문을 잃어버리지 않도록 합니다.
     const x = clamp(v.x, w / 2 - pw * z, w / 2);
     const y = clamp(v.y, h / 2 - ph * z, h / 2);
     return { x, y, z };
-  }, []);
+  }, [minZoom]);
 
   const setView = useCallback(
     (v) => {
@@ -434,12 +440,14 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const zoomAt = useCallback(
     (z2, sx, sy) => {
       const v = viewRef.current;
-      const nz = clamp(z2, 0.05, MAX_Z);
+      // 배율을 먼저 한계 안으로 맞춘 뒤 위치를 계산합니다. (한계에서 더 누르면 위치만 밀려 엉뚱한 곳으로 가던 문제)
+      const nz = clamp(z2, minZoom(), MAX_Z);
+      if (nz === v.z) return;
       const wx = (sx - v.x) / v.z;
       const wy = (sy - v.y) / v.z;
       setView({ x: sx - wx * nz, y: sy - wy * nz, z: nz });
     },
-    [setView]
+    [setView, minZoom]
   );
 
   const zoomCenter = (factor) => {
@@ -927,7 +935,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
       const cx = (a.x + b.x) / 2;
       const cy = (a.y + b.y) / 2;
       const sv = g.startView;
-      const z = clamp((sv.z * dist) / g.startDist, 0.05, MAX_Z);
+      const z = clamp((sv.z * dist) / g.startDist, minZoom(), MAX_Z);
       // 처음 두 손가락 가운데에 있던 종이 위치가 지금 두 손가락 가운데를 따라오게
       const wx = (g.startCenter[0] - sv.x) / sv.z;
       const wy = (g.startCenter[1] - sv.y) / sv.z;
