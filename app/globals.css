@@ -381,6 +381,16 @@ th {
   transform-origin: 0 0;
 }
 
+/* 무한 화이트보드: 종이 경계 없이 화면 전체가 흰 보드 */
+.wbx.wbx-infinite {
+  background: #fff;
+}
+
+.wbx-infinite .wbx-paper {
+  background: transparent;
+  box-shadow: none;
+}
+
 /* 지문 옮기기 도구: 지문 테두리와 손잡이 (굵기는 확대 배율에 맞춰 코드에서 지정) */
 .wbx-sel {
   position: absolute;

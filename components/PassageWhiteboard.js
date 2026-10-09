@@ -7,6 +7,7 @@ import { loadBoard, saveBoard, loadPrefs, savePrefs } from "@/lib/whiteboardStor
 import WhiteboardColorPicker from "@/components/WhiteboardColorPicker";
 import {
   BackIcon,
+  BoardIcon,
   ChevronLeftIcon,
   EraserIcon,
   FitIcon,
@@ -27,29 +28,32 @@ import {
 
 // 화면 전체를 쓰는 Excalidraw 같은 지문 화이트보드.
 //
-// - 종이(paper)는 무한하지 않은 큰 종이 한 장입니다. 지문(제목+본문)은 HTML 글자로 종이 위에
+// - 보드는 두 가지: 한정된 큰 종이 한 장(기본) 또는 무한 화이트보드(메뉴에서 바꿈, 기기에 기억).
+//   지문(제목+본문)은 HTML 글자로 종이 위에
 //   놓이고, 그 위에 화면 크기의 투명 캔버스를 겹쳐 필기를 그립니다. 지문은 캔버스에 그린 게
 //   아니라서 지우개나 "필기 전체 지우기"로 절대 지워지지 않습니다.
-// - 지문은 항상 같은 폭(TEXT_W)으로 줄바꿈한 뒤, 위치(x, y)와 배율(s)로 통째로 옮기고 키웁니다.
-//   줄 간격(lh)을 바꿔도 줄바꿈은 그대로라, 지문 위 필기도 자기 줄을 따라 움직이면 글자에 맞게 남습니다.
+// - 지문 상태: 위치(x, y), 배율(s), 줄 간격(lh), 줄바꿈 폭(w). 크기를 바꾸면 지문 위 필기도 같은 비율로
+//   확대/축소하고, 줄 간격·폭을 바꿔 글자가 다시 배치되면 필기는 자기가 있던 글자를 따라 옮깁니다.
 // - 필기 좌표는 종이 기준(world) 좌표로 저장합니다. 화면 좌표 = world * z + (x, y)
 const TEXT_W = 720;
 const MARGIN_X = 900; // 지문 양옆 여백 (필기할 수 있는 가로 공간)
 const PASSAGE_TOP = 80;
 const BOTTOM_SPACE = 900; // 지문 아래 여백
-const PAPER_W = TEXT_W + MARGIN_X * 2;
+const PAPER_W = TEXT_W + MARGIN_X * 2; // 한정된 종이의 기본 폭 (지문이 넓어지면 따라 넓어짐)
 const DEFAULT_LH = 2.3; // 기본 줄 간격 (글자 크기의 2.3배)
-const TEXT_FONT_PX = 19; // 본문 글자 크기 (globals.css .wbx-text와 같게)
-const DEFAULT_PASSAGE = { x: MARGIN_X, y: PASSAGE_TOP, s: 1, lh: DEFAULT_LH };
+const DEFAULT_PASSAGE = { x: MARGIN_X, y: PASSAGE_TOP, s: 1, lh: DEFAULT_LH, w: TEXT_W };
+const W_MIN = 280; // 지문 줄바꿈 폭 범위
+const W_MAX = 2000;
 const SIZE_MIN = 0.4;
 const SIZE_MAX = 4;
 const LH_MIN = 1.2;
 const LH_MAX = 4;
-const MAX_Z = 5;
+const MAX_Z = 10; // 최대 1000%
 const MAX_HISTORY = 100;
 const ERASER_RADIUS = 10; // 화면 기준 px
 const HANDLE_PX = 10; // 지문 손잡이 크기 (화면 기준 px)
 const CANCEL_STROKE_MS = 400; // 두 번째 손가락이 이 시간 안에 닿으면 첫 손가락 선은 취소
+const PALM_AFTER_PEN_MS = 300; // 펜을 뗀 직후 이 시간 동안 닿은 손은 손바닥으로 보고 무시
 
 const PEN_QUICK = ["#1e1e1e", "#e03131", "#2f9e44", "#1971c2", "#f08c00"];
 const HL_QUICK = ["#ffd43b", "#69db7c", "#f783ac", "#4dabf7", "#ffa94d"];
@@ -67,8 +71,10 @@ const TOOLS = [
 ];
 const SHORTCUTS = { h: "move", v: "select", p: "pen", m: "hl", e: "eraser" };
 
-// 지문 손잡이: 모서리는 크기(비율 유지), 아래 가운데는 줄 간격
+// 지문 손잡이: 모서리는 크기(비율 유지), 아래 가운데는 줄 간격, 양옆은 줄바꿈 폭(한 줄에 들어가는 글자 수)
 const HANDLES = [
+  { key: "w", fx: 0, fy: 0.5, cursor: "ew-resize" },
+  { key: "e", fx: 1, fy: 0.5, cursor: "ew-resize" },
   { key: "nw", fx: 0, fy: 0, cursor: "nwse-resize" },
   { key: "ne", fx: 1, fy: 0, cursor: "nesw-resize" },
   { key: "sw", fx: 0, fy: 1, cursor: "nesw-resize" },
@@ -86,7 +92,7 @@ function clamp(v, lo, hi) {
 }
 
 function isDefaultPassage(p) {
-  return p.x === DEFAULT_PASSAGE.x && p.y === DEFAULT_PASSAGE.y && p.s === 1 && p.lh === DEFAULT_LH;
+  return p.x === DEFAULT_PASSAGE.x && p.y === DEFAULT_PASSAGE.y && p.s === 1 && p.lh === DEFAULT_LH && p.w === TEXT_W;
 }
 
 function validPassage(p) {
@@ -94,7 +100,8 @@ function validPassage(p) {
   // 예전 버전은 가로·세로 배율(sx, sy)로 저장했으므로 세로 배율을 크기로 씁니다.
   const s = Number.isFinite(p.s) ? p.s : Number.isFinite(p.sy) ? p.sy : 1;
   const lh = Number.isFinite(p.lh) ? p.lh : DEFAULT_LH;
-  return s > 0 && lh > 0 ? { x: p.x, y: p.y, s, lh } : DEFAULT_PASSAGE;
+  const w = Number.isFinite(p.w) ? clamp(p.w, W_MIN, W_MAX) : TEXT_W;
+  return s > 0 && lh > 0 ? { x: p.x, y: p.y, s, lh, w } : DEFAULT_PASSAGE;
 }
 
 // 되돌리기 기록은 "필기 + 지문 위치/크기"를 한 묶음으로 남깁니다.
@@ -212,7 +219,14 @@ function strokeCenter(s) {
 
 // baseH: 지금 줄 간격으로 배치했을 때, 배율 적용 전 지문 높이
 function passageBox(p, baseH) {
-  return { x: p.x, y: p.y, w: TEXT_W * p.s, h: baseH * p.s };
+  return { x: p.x, y: p.y, w: p.w * p.s, h: baseH * p.s };
+}
+
+// 점(px, py)과 사각형 사이 거리. 같은 줄을 먼저 고르도록 위아래 거리에 가중치를 둡니다.
+function rectDistance(r, px, py) {
+  const dx = px < r.left ? r.left - px : px > r.right ? px - r.right : 0;
+  const dy = py < r.top ? r.top - py : py > r.bottom ? py - r.bottom : 0;
+  return dx + dy * 3;
 }
 
 export default function PassageWhiteboard({ storageKey, title, text, backHref }) {
@@ -230,6 +244,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const [menuOpen, setMenuOpen] = useState(false);
   const [penMode, setPenMode] = useState(false);
   const [moveNotes, setMoveNotes] = useState(true);
+  const [boardMode, setBoardMode] = useState("paper"); // "paper" 한정된 종이 | "infinite" 무한 화이트보드
   const [spaceDown, setSpaceDown] = useState(false);
   const [hoverCursor, setHoverCursor] = useState(null);
   const [zoomPct, setZoomPct] = useState(100);
@@ -240,14 +255,20 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const box = passageBox(passage, baseH);
 
   // 종이 높이: 지문 아래 여백과 필기가 모두 들어가게
-  const maxStrokeY = useMemo(() => {
-    let m = 0;
-    for (const s of strokes) for (const p of s.points) if (p[1] > m) m = p[1];
-    return m;
+  const maxStroke = useMemo(() => {
+    let mx = 0, my = 0;
+    for (const s of strokes)
+      for (const p of s.points) {
+        if (p[0] > mx) mx = p[0];
+        if (p[1] > my) my = p[1];
+      }
+    return { x: mx, y: my };
   }, [strokes]);
   const paperH = Math.ceil(
-    Math.max(PASSAGE_TOP + baseH + BOTTOM_SPACE, box.y + box.h + 600, maxStrokeY + 300)
+    Math.max(PASSAGE_TOP + baseH + BOTTOM_SPACE, box.y + box.h + 600, maxStroke.y + 300)
   );
+  const paperW = Math.ceil(Math.max(PAPER_W, box.x + box.w + MARGIN_X / 2, maxStroke.x + 300));
+  const infinite = boardMode === "infinite";
 
   const rootRef = useRef(null);
   const surfaceRef = useRef(null);
@@ -261,6 +282,10 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const sizeRef = useRef({ w: 1, h: 1, dpr: 1 });
   const paperHRef = useRef(paperH);
   paperHRef.current = paperH;
+  const paperWRef = useRef(paperW);
+  paperWRef.current = paperW;
+  const infiniteRef = useRef(infinite);
+  infiniteRef.current = infinite;
   const baseHRef = useRef(baseH);
   baseHRef.current = baseH;
   const presentRef = useRef(board.present);
@@ -275,6 +300,9 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const pointersRef = useRef(new Map()); // 화면에 닿아 있는 손가락/펜/마우스
   const gestureRef = useRef(null); // 지금 하고 있는 동작 (그리기/지우기/이동/두 손가락/지문 옮기기)
   const sliderSnapRef = useRef(null); // 지문 크기·줄 간격 슬라이더를 움직이기 시작한 순간의 상태
+  const penDownRef = useRef(false); // 펜이 화면에 닿아 있는지
+  const penUpAtRef = useRef(0); // 펜을 마지막으로 뗀 시각
+  const ignoredTouchesRef = useRef(new Set()); // 손바닥으로 보고 무시하는 터치
   const fittedRef = useRef(false);
   const rafRef = useRef(0);
   const dirtyRef = useRef({ main: false, live: false });
@@ -285,6 +313,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     setPenMode(!!prefs.penMode);
     setPanelHidden(!!prefs.panelHidden);
     if (prefs.moveNotes === false) setMoveNotes(false);
+    if (prefs.boardMode === "infinite") setBoardMode("infinite");
     if (prefs.widths) {
       const ok = (t) => Number.isFinite(prefs.widths[t]) && prefs.widths[t] >= WIDTH_RANGE[t][0] && prefs.widths[t] <= WIDTH_RANGE[t][1];
       setWidths((prev) => ({ pen: ok("pen") ? prefs.widths.pen : prev.pen, hl: ok("hl") ? prefs.widths.hl : prev.hl }));
@@ -343,9 +372,11 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * x, dpr * y);
       ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, 0, PAPER_W, ph);
-      ctx.clip();
+      if (!infiniteRef.current) {
+        ctx.beginPath();
+        ctx.rect(0, 0, paperWRef.current, ph);
+        ctx.clip();
+      }
       return ctx;
     };
     if (dirtyRef.current.main && mainCanvasRef.current) {
@@ -376,11 +407,13 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   // ---- 화면 이동/확대 (view) ----
   const clampView = useCallback((v) => {
     const { w, h } = sizeRef.current;
+    if (infiniteRef.current) return { x: v.x, y: v.y, z: clamp(v.z, 0.1, MAX_Z) };
     const ph = paperHRef.current;
-    const minZ = Math.min(1, Math.min(w / PAPER_W, h / ph) * 0.9);
+    const pw = paperWRef.current;
+    const minZ = Math.min(1, Math.min(w / pw, h / ph) * 0.9);
     const z = clamp(v.z, minZ, MAX_Z);
     // 종이가 화면 가운데를 벗어나지 않게 해서 지문을 잃어버리지 않도록 합니다.
-    const x = clamp(v.x, w / 2 - PAPER_W * z, w / 2);
+    const x = clamp(v.x, w / 2 - pw * z, w / 2);
     const y = clamp(v.y, h / 2 - ph * z, h / 2);
     return { x, y, z };
   }, []);
@@ -462,30 +495,89 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   // 종이 높이가 바뀌면 이동 범위 다시 맞추기, 필기가 바뀌면 다시 그리기
   useEffect(() => {
     setView(viewRef.current);
-  }, [paperH, setView]);
+  }, [paperH, paperW, infinite, setView]);
 
   useEffect(() => {
     requestPaint(true, false);
   }, [strokes, requestPaint]);
 
-  // ---- 지문 옮기기/크기/줄 간격 ----
-  function passageSnapshot() {
-    const cur = presentRef.current;
-    const b = passageBox(cur.passage, baseHRef.current);
-    const pad = 16;
-    const attached = new Map(); // 지문 위 필기 번호 → 필기 가운데 좌표
-    if (moveNotesRef.current) {
-      cur.strokes.forEach((s, i) => {
-        const [cx, cy] = strokeCenter(s);
-        if (cx >= b.x - pad && cx <= b.x + b.w + pad && cy >= b.y - pad && cy <= b.y + b.h + pad) attached.set(i, cy);
+  // ---- 지문 옮기기/크기/줄 간격/폭 ----
+  // 본문 글자 하나하나의 위치 (지문 안 좌표, 배율 적용 전). 줄바꿈 문자는 건너뜁니다.
+  function measureChars() {
+    const textEl = textRef.current;
+    const psEl = passageRef.current;
+    const node = textEl?.firstChild;
+    if (!node || node.nodeType !== 3) return [];
+    const base = psEl.getBoundingClientRect();
+    const k = viewRef.current.z * presentRef.current.passage.s;
+    const range = document.createRange();
+    const out = [];
+    const str = node.textContent;
+    for (let i = 0; i < str.length; i++) {
+      if (str[i] === "\n") continue;
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const r = range.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      out.push({
+        i,
+        left: (r.left - base.left) / k,
+        top: (r.top - base.top) / k,
+        right: (r.right - base.left) / k,
+        bottom: (r.bottom - base.top) / k,
       });
     }
-    return { before: cur, passage: cur.passage, attached, baseH: baseHRef.current, textTop: textTopRef.current };
+    return out;
+  }
+
+  // 글자 i의 지문 안 좌표 (지금 배치 기준)
+  function charPos(i) {
+    const node = textRef.current?.firstChild;
+    if (!node || node.nodeType !== 3 || i >= node.textContent.length) return null;
+    const base = passageRef.current.getBoundingClientRect();
+    const k = viewRef.current.z * presentRef.current.passage.s;
+    const range = document.createRange();
+    range.setStart(node, i);
+    range.setEnd(node, i + 1);
+    const r = range.getBoundingClientRect();
+    return [(r.left - base.left) / k, (r.top - base.top) / k];
+  }
+
+  function passageSnapshot() {
+    const cur = presentRef.current;
+    const p = cur.passage;
+    const b = passageBox(p, baseHRef.current);
+    const pad = 16;
+    const attached = new Map(); // 지문 위 필기 번호 → { 가운데 좌표, 붙어 있는 글자 }
+    if (moveNotesRef.current) {
+      let chars = null;
+      cur.strokes.forEach((s, i) => {
+        const [cx, cy] = strokeCenter(s);
+        if (cx < b.x - pad || cx > b.x + b.w + pad || cy < b.y - pad || cy > b.y + b.h + pad) return;
+        // 필기 가운데에서 가장 가까운 본문 글자를 찾아 둡니다. (줄 간격·폭이 바뀌면 이 글자를 따라감)
+        chars ??= measureChars();
+        const lx = (cx - p.x) / p.s;
+        const ly = (cy - p.y) / p.s;
+        let best = null;
+        let bestD = Infinity;
+        if (ly >= textTopRef.current - 8) {
+          for (const c of chars) {
+            const d = rectDistance(c, lx, ly);
+            if (d < bestD) {
+              bestD = d;
+              best = c;
+            }
+          }
+        }
+        attached.set(i, { cx, cy, char: best ? { i: best.i, left: best.left, top: best.top } : null });
+      });
+    }
+    return { before: cur, passage: p, attached, baseH: baseHRef.current };
   }
 
   // 지문을 next로 바꾸고, 지문 위에 있던 필기도 따라 옮깁니다.
-  // - 크기: 지문과 같은 비율로 확대/축소
-  // - 줄 간격: 필기 모양은 그대로 두고, 필기가 있던 줄이 내려간(올라간) 만큼만 위아래로 이동
+  // - 크기·위치: 지문과 같은 비율로 확대/축소, 이동
+  // - 줄 간격·폭(글자가 다시 배치됨): 필기 모양은 그대로 두고, 붙어 있던 글자가 움직인 만큼 옮김
   function applyPassage(snap, nextRaw) {
     const r4 = (v) => Math.round(v * 10000) / 10000;
     const next = {
@@ -493,47 +585,64 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
       y: r4(nextRaw.y),
       s: r4(nextRaw.s),
       lh: Math.round(nextRaw.lh * 100) / 100,
+      w: Math.round(nextRaw.w),
     };
     const p0 = snap.passage;
-    const f = next.s / p0.s;
-    const lhRatio = next.lh / p0.lh;
-    const textTopW = p0.y + snap.textTop * p0.s;
-    const line0 = TEXT_FONT_PX * p0.lh * p0.s; // 줄 하나의 높이 (world)
     const r1 = (v) => Math.round(v * 10) / 10;
-    const strokesNext = snap.attached.size
-      ? snap.before.strokes.map((s, i) => {
-          if (!snap.attached.has(i)) return s;
-          // 필기가 있던 줄 번호를 찾아, 그 줄이 움직인 만큼만 옮깁니다. (줄 안에서의 위치는 그대로)
-          const cy = snap.attached.get(i);
-          const k = cy > textTopW ? Math.floor((cy - textTopW) / line0) : -1;
-          const dy = k >= 0 ? (k + 0.5) * line0 * (lhRatio - 1) : 0;
-          return {
-            ...s,
-            points: s.points.map(([x, y, ...rest]) => [
-              r1(next.x + (x - p0.x) * f),
-              r1(next.y + (y + dy - p0.y) * f),
-              ...rest,
-            ]),
-            size: s.size * f,
-          };
-        })
-      : snap.before.strokes;
+    let strokesNext = snap.before.strokes;
+
+    if (snap.attached.size) {
+      const reflow = next.lh !== p0.lh || next.w !== p0.w;
+      let newCharPos = null;
+      if (reflow) {
+        // 새 줄 간격·폭으로 글자를 바로 배치해 보고 위치를 잽니다. (React도 곧 같은 값으로 그림)
+        passageRef.current.style.width = `${next.w}px`;
+        textRef.current.style.lineHeight = String(next.lh);
+        newCharPos = new Map();
+        for (const a of snap.attached.values()) {
+          if (a.char && !newCharPos.has(a.char.i)) newCharPos.set(a.char.i, charPos(a.char.i));
+        }
+      }
+      const f = next.s / p0.s;
+      strokesNext = snap.before.strokes.map((s, i) => {
+        const a = snap.attached.get(i);
+        if (!a) return s;
+        const np = reflow && a.char ? newCharPos.get(a.char.i) : null;
+        // 기준점: 글자가 다시 배치되면 붙어 있던 글자, 아니면 지문 왼쪽 위. 기준점을 따라 옮기고 배율만큼 키움
+        const [ox, oy, nx, ny] = np
+          ? [p0.x + a.char.left * p0.s, p0.y + a.char.top * p0.s, next.x + np[0] * next.s, next.y + np[1] * next.s]
+          : [p0.x, p0.y, next.x, next.y];
+        if (ox === nx && oy === ny && f === 1) return s;
+        return {
+          ...s,
+          points: s.points.map(([x, y, ...rest]) => [r1(nx + (x - ox) * f), r1(ny + (y - oy) * f), ...rest]),
+          size: s.size * f,
+        };
+      });
+    }
     const present = { strokes: strokesNext, passage: next };
     presentRef.current = present;
+    snap.lastPresent = present;
     dispatch({ type: "set", present });
   }
 
   function passageFromDrag(g, [px, py]) {
     const p0 = g.snap.passage;
     const bh = g.snap.baseH;
-    const w0 = TEXT_W * p0.s;
+    const w0 = p0.w * p0.s;
     const h0 = bh * p0.s;
     if (g.mode === "move") {
       return { ...p0, x: p0.x + px - g.start[0], y: p0.y + py - g.start[1] };
     }
+    if (g.mode === "e" || g.mode === "w") {
+      // 양옆 손잡이: 글자 크기는 그대로, 줄바꿈 폭을 바꿔 한 줄에 들어가는 글자 수를 바꿉니다.
+      const right = p0.x + w0;
+      const wNext = clamp((g.mode === "e" ? px - p0.x : right - px) / p0.s, W_MIN, W_MAX);
+      return { ...p0, w: wNext, x: g.mode === "e" ? p0.x : right - wNext * p0.s };
+    }
     if (g.mode === "s") {
       // 아래 손잡이: 본문 높이가 손잡이를 따라오도록 줄 간격을 바꿉니다. (본문 높이 ∝ 줄 간격)
-      const top = g.snap.textTop * p0.s;
+      const top = textTopRef.current * p0.s;
       const textH0 = Math.max(1, h0 - top);
       const textH1 = py - p0.y - top;
       return { ...p0, lh: clamp((p0.lh * textH1) / textH0, LH_MIN, LH_MAX) };
@@ -548,7 +657,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     const vy = (py - ay) * diry;
     const f = clamp((vx * w0 + vy * h0) / (w0 * w0 + h0 * h0), SIZE_MIN / p0.s, SIZE_MAX / p0.s);
     const sNext = p0.s * f;
-    return { ...p0, x: h.fx ? ax : ax - TEXT_W * sNext, y: h.fy ? ay : ay - bh * sNext, s: sNext };
+    return { ...p0, x: h.fx ? ax : ax - p0.w * sNext, y: h.fy ? ay : ay - bh * sNext, s: sNext };
   }
 
   // world 좌표가 지문 손잡이/지문 위인지
@@ -564,16 +673,34 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
 
   // 패널의 크기·줄 간격 슬라이더 (지문 왼쪽 위 기준)
   function handleSlider(kind, value) {
+    // 슬라이더에서 손을 뗐다는 신호가 안 왔더라도(아이패드 사파리), 그 뒤에 필기 등이 바뀌었으면
+    // 예전 상태로 되돌리지 않도록 지금 상태에서 새로 시작합니다.
+    if (sliderSnapRef.current && sliderSnapRef.current.lastPresent !== presentRef.current) commitSlider();
     if (!sliderSnapRef.current) sliderSnapRef.current = passageSnapshot();
     const cur = presentRef.current.passage;
-    applyPassage(sliderSnapRef.current, kind === "size" ? { ...cur, s: value } : { ...cur, lh: value });
+    applyPassage(sliderSnapRef.current, { ...cur, [kind === "size" ? "s" : kind]: value });
   }
 
   function commitSlider() {
     const snap = sliderSnapRef.current;
     sliderSnapRef.current = null;
-    if (snap) dispatch({ type: "commit", before: snap.before });
+    if (snap && snap.lastPresent === presentRef.current) dispatch({ type: "commit", before: snap.before });
   }
+  const commitSliderRef = useRef(commitSlider);
+  commitSliderRef.current = commitSlider;
+
+  // 화면 어디서든 손가락/펜/마우스를 떼면 슬라이더 조작이 끝난 것으로 기록
+  useEffect(() => {
+    const end = () => commitSliderRef.current();
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("touchend", end);
+    return () => {
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("touchend", end);
+    };
+  }, []);
 
   function resetPassage() {
     const snap = passageSnapshot();
@@ -608,7 +735,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   }
 
   function touchList() {
-    return [...pointersRef.current.entries()].filter(([, p]) => p.type === "touch");
+    return [...pointersRef.current.entries()].filter(([id, p]) => p.type === "touch" && !ignoredTouchesRef.current.has(id));
   }
 
   // 손가락으로 화면 움직이기: 한 손가락이면 이동, 두 손가락이면 확대/축소+이동
@@ -680,10 +807,26 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   function handlePointerDown(e) {
     setPickerOpen(false);
     setMenuOpen(false);
+    commitSlider();
     surfaceRef.current.setPointerCapture?.(e.pointerId);
     const [sx, sy] = toScreen(e.clientX, e.clientY);
+
+    // 펜이 닿아 있거나 막 뗀 참이면 손이 닿은 것은 손바닥으로 보고 무시합니다.
+    if (e.pointerType === "touch" && (penDownRef.current || Date.now() - penUpAtRef.current < PALM_AFTER_PEN_MS)) {
+      ignoredTouchesRef.current.add(e.pointerId);
+      pointersRef.current.set(e.pointerId, { x: sx, y: sy, type: e.pointerType });
+      return;
+    }
     pointersRef.current.set(e.pointerId, { x: sx, y: sy, type: e.pointerType });
-    if (e.pointerType === "pen" && !penModeRef.current) enablePenMode();
+    if (e.pointerType === "pen") {
+      if (!penModeRef.current) enablePenMode();
+      penDownRef.current = true;
+      // 펜이 우선: 손으로 하던 화면 이동/그리기는 멈추고, 지금 닿아 있는 손은 뗄 때까지 무시
+      const cur = gestureRef.current;
+      if (cur && cur.kind !== "draw" && cur.kind !== "erase" && cur.kind !== "passage") gestureRef.current = null;
+      else if (cur && cur.pointerType === "touch") finishGesture(cur, cur.kind === "passage");
+      for (const [id, p] of pointersRef.current) if (p.type === "touch") ignoredTouchesRef.current.add(id);
+    }
     const g = gestureRef.current;
 
     // 지문 옮기기 도구: 지문이나 손잡이를 잡으면 지문을 옮기거나 키웁니다.
@@ -697,8 +840,6 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     }
 
     if (e.pointerType === "touch") {
-      // 펜으로 쓰는 중에 닿은 손바닥은 무시
-      if (g && g.pointerType === "pen" && g.kind !== "pan" && g.kind !== "pinch") return;
       if (g && g.kind === "passage") {
         // 지문을 옮기다가 두 번째 손가락이 닿으면 옮긴 데까지 남기고 확대/이동으로 전환
         finishGesture(g, true);
@@ -734,6 +875,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   }
 
   function handlePointerMove(e) {
+    if (ignoredTouchesRef.current.has(e.pointerId)) return;
     const ptr = pointersRef.current.get(e.pointerId);
     if (!ptr) {
       // 마우스를 지문 위에 올리면 옮기기/크기 조절 커서 표시
@@ -788,6 +930,11 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   function handlePointerUp(e) {
     const ptr = pointersRef.current.get(e.pointerId);
     pointersRef.current.delete(e.pointerId);
+    if (ignoredTouchesRef.current.delete(e.pointerId)) return;
+    if (e.pointerType === "pen") {
+      penDownRef.current = false;
+      penUpAtRef.current = Date.now();
+    }
     const g = gestureRef.current;
     if (!g || !ptr) return;
 
@@ -895,6 +1042,13 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     dispatch({ type: "clear" });
   }
 
+  function toggleBoardMode() {
+    const next = infinite ? "paper" : "infinite";
+    setBoardMode(next);
+    infiniteRef.current = next === "infinite";
+    savePrefs({ boardMode: next });
+  }
+
   function togglePenMode() {
     const next = !penMode;
     setPenMode(next);
@@ -936,16 +1090,16 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
           : "crosshair";
 
   return (
-    <div className="wbx" ref={rootRef}>
+    <div className={`wbx${infinite ? " wbx-infinite" : ""}`} ref={rootRef}>
       {/* 종이 + 지문 (화면 이동/확대에 맞춰 통째로 움직임) */}
-      <div className="wbx-paper" ref={paperRef} style={{ width: PAPER_W, height: paperH }}>
+      <div className="wbx-paper" ref={paperRef} style={{ width: paperW, height: paperH }}>
         <div
           ref={passageRef}
           className="wbx-passage"
           style={{
             left: passage.x,
             top: passage.y,
-            width: TEXT_W,
+            width: passage.w,
             transform: `scale(${passage.s})`,
           }}
         >
@@ -1018,6 +1172,12 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
             >
               <FitIcon /> 지문에 맞추기
             </button>
+            <button type="button" className="wbx-menu-item" onClick={toggleBoardMode}>
+              <BoardIcon /> {infinite ? "한정된 종이로 바꾸기" : "무한 화이트보드로 바꾸기"}
+              <span className="wbx-menu-sub">
+                {infinite ? "지금: 무한 화이트보드 (어디로든 이동·필기)" : "지금: 한정된 종이 (지문 둘레 넓은 여백)"}
+              </span>
+            </button>
             <button type="button" className="wbx-menu-item" onClick={togglePenMode}>
               <StylusIcon /> 펜 모드 {penMode ? "끄기" : "켜기"}
               <span className="wbx-menu-sub">
@@ -1074,7 +1234,9 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
 
             {tool === "select" ? (
               <>
-                <p className="wbx-panel-hint">지문을 끌어서 옮기세요. 모서리 손잡이는 크기, 아래 손잡이는 줄 간격이에요.</p>
+                <p className="wbx-panel-hint">
+                  지문을 끌어서 옮기세요. 모서리 손잡이는 크기, 아래 손잡이는 줄 간격, 양옆 손잡이는 한 줄 길이예요.
+                </p>
                 <div className="wbx-label">
                   크기 <span className="wbx-value">{sizePct}%</span>
                 </div>
@@ -1103,6 +1265,22 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
                   value={passage.lh}
                   aria-label="지문 줄 간격"
                   onChange={(e) => handleSlider("lh", Number(e.target.value))}
+                  onPointerUp={commitSlider}
+                  onKeyUp={commitSlider}
+                  onBlur={commitSlider}
+                />
+                <div className="wbx-label">
+                  한 줄 길이 <span className="wbx-value">{Math.round((passage.w / TEXT_W) * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  className="wbx-range"
+                  min={W_MIN}
+                  max={W_MAX}
+                  step={10}
+                  value={passage.w}
+                  aria-label="지문 한 줄 길이"
+                  onChange={(e) => handleSlider("w", Number(e.target.value))}
                   onPointerUp={commitSlider}
                   onKeyUp={commitSlider}
                   onBlur={commitSlider}
