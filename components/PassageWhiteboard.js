@@ -23,6 +23,7 @@ import {
   StrokeWidthIcon,
   StylusIcon,
   TrashIcon,
+  ResetIcon,
   UndoIcon,
 } from "@/components/whiteboardIcons";
 
@@ -125,6 +126,11 @@ function boardReducer(state, action) {
         : { past: [...state.past, action.before].slice(-MAX_HISTORY), present: state.present, future: [] };
     case "clear":
       return state.present.strokes.length ? push({ ...state.present, strokes: [] }) : state;
+    // 초기화: 필기를 모두 지우고 지문도 처음 위치·크기로 (되돌리기로 되살릴 수 있음)
+    case "reset":
+      return state.present.strokes.length || !isDefaultPassage(state.present.passage)
+        ? push({ strokes: [], passage: DEFAULT_PASSAGE })
+        : state;
     case "undo":
       if (!state.past.length) return state;
       return {
@@ -229,6 +235,29 @@ function rectDistance(r, px, py) {
   return dx + dy * 3;
 }
 
+// 메뉴 한 칸: 아이콘 + 이름 한 줄, 오른쪽 (?)를 누르면 아래에 설명이 펼쳐짐
+function MenuRow({ icon, label, onClick, help, helpOpen, onHelp }) {
+  return (
+    <>
+      <div className="wbx-menu-row">
+        <button type="button" className="wbx-menu-item" onClick={onClick}>
+          {icon} <span className="wbx-menu-label">{label}</span>
+        </button>
+        <button
+          type="button"
+          className={`wbx-help-btn${helpOpen ? " active" : ""}`}
+          aria-label="설명 보기"
+          aria-expanded={helpOpen}
+          onClick={onHelp}
+        >
+          ?
+        </button>
+      </div>
+      {helpOpen && <div className="wbx-menu-help">{help}</div>}
+    </>
+  );
+}
+
 export default function PassageWhiteboard({ storageKey, title, text, backHref }) {
   const [board, dispatch] = useReducer(boardReducer, { past: [], present: EMPTY, future: [] });
   const [loaded, setLoaded] = useState(false);
@@ -242,6 +271,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const [panelHidden, setPanelHidden] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(null); // 메뉴에서 (?) 설명을 펼친 항목
   const [penMode, setPenMode] = useState(false);
   const [moveNotes, setMoveNotes] = useState(true);
   const [boardMode, setBoardMode] = useState("paper"); // "paper" 한정된 종이 | "infinite" 무한 화이트보드
@@ -1088,6 +1118,31 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const undoRedoRef = useRef(undoRedo);
   undoRedoRef.current = undoRedo;
 
+  // 초기화: 필기 전체 지우기 + 지문·도구·보드 설정을 처음 상태로 (펜 모드는 터치펜을 쓰면 자동으로 켜지므로 그대로)
+  function handleReset() {
+    setMenuOpen(false);
+    if (
+      !window.confirm(
+        "초기화할까요?\n\n필기를 모두 지우고, 지문 위치·크기·줄 간격·한 줄 길이, 펜·형광펜 색과 굵기, 보드 종류를 처음 상태로 되돌려요.\n(필기와 지문은 되돌리기로 되살릴 수 있어요)"
+      )
+    )
+      return;
+    commitSlider();
+    dispatch({ type: "reset" });
+    setTool("pen");
+    setPenColor(PEN_QUICK[1]);
+    setHlColor(HL_QUICK[0]);
+    const defaultWidths = { pen: WIDTHS.pen[1], hl: WIDTHS.hl[1] };
+    setWidths(defaultWidths);
+    setBoardMode("paper");
+    infiniteRef.current = false;
+    setPanelHidden(false);
+    setMoveNotes(true);
+    savePrefs({ widths: defaultWidths, boardMode: "paper", panelHidden: false, moveNotes: true });
+    // 지문이 처음 자리로 돌아간 뒤 화면을 지문에 맞춤
+    requestAnimationFrame(() => requestAnimationFrame(fitToPassage));
+  }
+
   function handleClear() {
     setMenuOpen(false);
     if (!strokes.length) return;
@@ -1201,6 +1256,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
           aria-label="메뉴"
           onClick={() => {
             setMenuOpen((o) => !o);
+            setHelpOpen(null);
             setPickerOpen(false);
           }}
         >
@@ -1209,7 +1265,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
         {menuOpen && (
           <div className="wbx-island wbx-menu">
             <Link href={backHref} className="wbx-menu-item">
-              <BackIcon /> 지문 목록으로
+              <BackIcon /> <span className="wbx-menu-label">지문 목록으로</span>
             </Link>
             <button
               type="button"
@@ -1219,23 +1275,44 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
                 fitToPassage();
               }}
             >
-              <FitIcon /> 지문에 맞추기
+              <FitIcon /> <span className="wbx-menu-label">지문에 맞추기</span>
             </button>
-            <button type="button" className="wbx-menu-item" onClick={toggleBoardMode}>
-              <BoardIcon /> {infinite ? "한정된 종이로 바꾸기" : "무한 화이트보드로 바꾸기"}
-              <span className="wbx-menu-sub">
-                {infinite ? "지금: 무한 화이트보드 (어디로든 이동·필기)" : "지금: 한정된 종이 (지문 둘레 넓은 여백)"}
-              </span>
-            </button>
-            <button type="button" className="wbx-menu-item" onClick={togglePenMode}>
-              <StylusIcon /> 펜 모드 {penMode ? "끄기" : "켜기"}
-              <span className="wbx-menu-sub">
-                {penMode ? "지금: 펜으로만 그리고 손가락으로는 화면 이동" : "지금: 손가락으로도 그리기"}
-              </span>
-            </button>
+            <MenuRow
+              icon={<BoardIcon />}
+              label={infinite ? "한정된 종이로 바꾸기" : "무한 화이트보드로 바꾸기"}
+              onClick={toggleBoardMode}
+              helpOpen={helpOpen === "board"}
+              onHelp={() => setHelpOpen((h) => (h === "board" ? null : "board"))}
+              help={
+                <>
+                  <b>지금: {infinite ? "무한 화이트보드" : "한정된 종이"}</b>
+                  <br />
+                  한정된 종이는 지문 둘레에 넓은 여백이 있는 종이 한 장이에요. 무한 화이트보드는 끝없이 어디로든 옮기고
+                  쓸 수 있어요.
+                </>
+              }
+            />
+            <MenuRow
+              icon={<StylusIcon />}
+              label={`펜 모드 ${penMode ? "끄기" : "켜기"}`}
+              onClick={togglePenMode}
+              helpOpen={helpOpen === "pen"}
+              onHelp={() => setHelpOpen((h) => (h === "pen" ? null : "pen"))}
+              help={
+                <>
+                  <b>지금: 펜 모드 {penMode ? "켜짐" : "꺼짐"}</b>
+                  <br />
+                  켜면 펜으로만 그리고 손가락으로는 화면을 움직여요. 끄면 손가락으로도 그릴 수 있어요. 터치펜을 쓰면
+                  자동으로 켜져요.
+                </>
+              }
+            />
             <div className="wbx-menu-sep" />
             <button type="button" className="wbx-menu-item danger" disabled={!strokes.length} onClick={handleClear}>
-              <TrashIcon /> 필기 전체 지우기
+              <TrashIcon /> <span className="wbx-menu-label">필기 전체 지우기</span>
+            </button>
+            <button type="button" className="wbx-menu-item danger" onClick={handleReset}>
+              <ResetIcon /> <span className="wbx-menu-label">초기화</span>
             </button>
           </div>
         )}
