@@ -808,7 +808,6 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     setPickerOpen(false);
     setMenuOpen(false);
     commitSlider();
-    surfaceRef.current.setPointerCapture?.(e.pointerId);
     const [sx, sy] = toScreen(e.clientX, e.clientY);
 
     // 펜이 닿아 있거나 막 뗀 참이면 손이 닿은 것은 손바닥으로 보고 무시합니다.
@@ -816,6 +815,12 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
       ignoredTouchesRef.current.add(e.pointerId);
       pointersRef.current.set(e.pointerId, { x: sx, y: sy, type: e.pointerType });
       return;
+    }
+    // 앞 동작의 "뗐다" 신호를 놓친 채 남아 있으면(같은 펜/마우스가 다시 닿음, 또는 이미 화면에서 떨어진
+    // 포인터의 동작) 그 동작을 지금까지 그린 대로 마무리하고 새로 시작합니다. 그대로 두면 다음 획이 무시됨.
+    const stale = gestureRef.current;
+    if (stale && e.pointerType !== "touch" && stale.pointerType !== "touch" && stale.kind !== "pinch" && stale.kind !== "wait") {
+      finishGesture(stale, true);
     }
     pointersRef.current.set(e.pointerId, { x: sx, y: sy, type: e.pointerType });
     if (e.pointerType === "pen") {
@@ -825,7 +830,10 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
       const cur = gestureRef.current;
       if (cur && cur.kind !== "draw" && cur.kind !== "erase" && cur.kind !== "passage") gestureRef.current = null;
       else if (cur && cur.pointerType === "touch") finishGesture(cur, cur.kind === "passage");
-      for (const [id, p] of pointersRef.current) if (p.type === "touch") ignoredTouchesRef.current.add(id);
+      for (const [id, p] of pointersRef.current) {
+        if (p.type === "touch") ignoredTouchesRef.current.add(id);
+        else if (id !== e.pointerId && p.type === "pen") pointersRef.current.delete(id); // 뗀 신호를 놓친 예전 펜
+      }
     }
     const g = gestureRef.current;
 
@@ -879,7 +887,7 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
     const ptr = pointersRef.current.get(e.pointerId);
     if (!ptr) {
       // 마우스를 지문 위에 올리면 옮기기/크기 조절 커서 표시
-      if (e.pointerType === "mouse" && toolRef.current === "select" && !gestureRef.current) {
+      if (e.pointerType === "mouse" && e.target === surfaceRef.current && toolRef.current === "select" && !gestureRef.current) {
         const hit = passageHitAt(toWorld(e.clientX, e.clientY));
         const c = hit === "move" ? "move" : hit ? HANDLES.find((h) => h.key === hit).cursor : null;
         if (c !== hoverCursor) setHoverCursor(c);
@@ -903,8 +911,8 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
         requestPaint(false, true);
       } else {
         // 지우개는 빨리 문질러도 빠짐없이 지우도록 촘촘한 점까지 씁니다.
-        const events = e.nativeEvent.getCoalescedEvents?.() || [];
-        const evs = events.length ? events : [e.nativeEvent];
+        const events = e.getCoalescedEvents?.() || [];
+        const evs = events.length ? events : [e];
         eraseAt(evs.map((ev) => toWorld(ev.clientX, ev.clientY)));
       }
     } else if (g.kind === "passage" && g.id === e.pointerId) {
@@ -957,6 +965,43 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
       gestureRef.current = null;
     }
   }
+
+  // ---- 입력 이벤트 연결 (Excalidraw처럼) ----
+  // - 누를 때는 보드에서, 움직임/뗌은 창 전체에서 받습니다. (보드 밖으로 나가도 끊기지 않고,
+  //   포인터 붙잡기(setPointerCapture)를 쓰지 않아 아이패드에서 신호가 끊기는 일을 줄임)
+  // - 보드에 닿은 터치·펜은 기본 동작을 막아, 아이패드의 손글씨 입력(Scribble)·탭·글자 선택 같은
+  //   시스템 동작이 짧은 획(한글 획 등)을 가로채지 못하게 합니다.
+  const handlersRef = useRef({});
+  handlersRef.current = { down: handlePointerDown, move: handlePointerMove, up: handlePointerUp };
+  useEffect(() => {
+    const el = surfaceRef.current;
+    if (!el) return;
+    const onDown = (e) => {
+      if (e.pointerType !== "mouse") e.preventDefault();
+      handlersRef.current.down(e);
+    };
+    const onMove = (e) => handlersRef.current.move(e);
+    const onUp = (e) => handlersRef.current.up(e);
+    const block = (e) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    el.addEventListener("pointerdown", onDown, { passive: false });
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    el.addEventListener("touchstart", block, { passive: false });
+    el.addEventListener("touchmove", block, { passive: false });
+    el.addEventListener("touchend", block, { passive: false });
+    return () => {
+      el.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      el.removeEventListener("touchstart", block);
+      el.removeEventListener("touchmove", block);
+      el.removeEventListener("touchend", block);
+    };
+  }, []);
 
   // 마우스 휠: 이동, Ctrl+휠(노트북 터치패드 두 손가락 확대 포함): 확대/축소
   useEffect(() => {
@@ -1137,10 +1182,6 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
         ref={surfaceRef}
         className="wbx-surface"
         style={{ cursor }}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
         onContextMenu={(e) => e.preventDefault()}
       />
 
