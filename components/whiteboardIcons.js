@@ -108,6 +108,15 @@ export const TrashIcon = () => (
   </Icon>
 );
 
+// 초기화 (tabler "restore")
+export const ResetIcon = () => (
+  <Icon>
+    <path d="M3.06 13a9 9 0 1 0 .49 -4.087" />
+    <path d="M3 4.001v5h5" />
+    <path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />
+  </Icon>
+);
+
 export const FitIcon = () => (
   <Icon>
     <path d="M4 8v-2a2 2 0 0 1 2 -2h2" />

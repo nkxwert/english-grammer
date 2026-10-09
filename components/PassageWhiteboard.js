@@ -23,6 +23,7 @@ import {
   StrokeWidthIcon,
   StylusIcon,
   TrashIcon,
+  ResetIcon,
   UndoIcon,
 } from "@/components/whiteboardIcons";
 
@@ -125,6 +126,11 @@ function boardReducer(state, action) {
         : { past: [...state.past, action.before].slice(-MAX_HISTORY), present: state.present, future: [] };
     case "clear":
       return state.present.strokes.length ? push({ ...state.present, strokes: [] }) : state;
+    // 초기화: 필기를 모두 지우고 지문도 처음 위치·크기로 (되돌리기로 되살릴 수 있음)
+    case "reset":
+      return state.present.strokes.length || !isDefaultPassage(state.present.passage)
+        ? push({ strokes: [], passage: DEFAULT_PASSAGE })
+        : state;
     case "undo":
       if (!state.past.length) return state;
       return {
@@ -1112,6 +1118,31 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
   const undoRedoRef = useRef(undoRedo);
   undoRedoRef.current = undoRedo;
 
+  // 초기화: 필기 전체 지우기 + 지문·도구·보드 설정을 처음 상태로 (펜 모드는 터치펜을 쓰면 자동으로 켜지므로 그대로)
+  function handleReset() {
+    setMenuOpen(false);
+    if (
+      !window.confirm(
+        "초기화할까요?\n\n필기를 모두 지우고, 지문 위치·크기·줄 간격·한 줄 길이, 펜·형광펜 색과 굵기, 보드 종류를 처음 상태로 되돌려요.\n(필기와 지문은 되돌리기로 되살릴 수 있어요)"
+      )
+    )
+      return;
+    commitSlider();
+    dispatch({ type: "reset" });
+    setTool("pen");
+    setPenColor(PEN_QUICK[1]);
+    setHlColor(HL_QUICK[0]);
+    const defaultWidths = { pen: WIDTHS.pen[1], hl: WIDTHS.hl[1] };
+    setWidths(defaultWidths);
+    setBoardMode("paper");
+    infiniteRef.current = false;
+    setPanelHidden(false);
+    setMoveNotes(true);
+    savePrefs({ widths: defaultWidths, boardMode: "paper", panelHidden: false, moveNotes: true });
+    // 지문이 처음 자리로 돌아간 뒤 화면을 지문에 맞춤
+    requestAnimationFrame(() => requestAnimationFrame(fitToPassage));
+  }
+
   function handleClear() {
     setMenuOpen(false);
     if (!strokes.length) return;
@@ -1279,6 +1310,9 @@ export default function PassageWhiteboard({ storageKey, title, text, backHref })
             <div className="wbx-menu-sep" />
             <button type="button" className="wbx-menu-item danger" disabled={!strokes.length} onClick={handleClear}>
               <TrashIcon /> <span className="wbx-menu-label">필기 전체 지우기</span>
+            </button>
+            <button type="button" className="wbx-menu-item danger" onClick={handleReset}>
+              <ResetIcon /> <span className="wbx-menu-label">초기화</span>
             </button>
           </div>
         )}
