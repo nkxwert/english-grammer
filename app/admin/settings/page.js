@@ -7,6 +7,7 @@ import { readWithRecovery } from "@/lib/firestoreRead";
 import { useAdminAuth } from "@/lib/useAdminAuth";
 import AdminTopbar from "@/components/AdminTopbar";
 import { withTimeout } from "@/lib/withTimeout";
+import LoadingDots from "@/components/LoadingDots";
 
 export default function AdminSettings() {
   const user = useAdminAuth();
@@ -89,9 +90,7 @@ export default function AdminSettings() {
 
   if (user === undefined || !aiSettings) {
     return (
-      <div className="page">
-        <p className="muted">불러오는 중...</p>
-      </div>
+      <LoadingDots full />
     );
   }
 

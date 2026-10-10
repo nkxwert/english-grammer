@@ -7,7 +7,7 @@ import { db } from "@/lib/firebase";
 import { readWithRecovery } from "@/lib/firestoreRead";
 import { sortPassages } from "@/lib/sortByOrder";
 import { hasBoard, whiteboardKey } from "@/lib/whiteboardStorage";
-import LoadingOverlay from "@/components/LoadingOverlay";
+import LoadingDots from "@/components/LoadingDots";
 
 // 학생이 화이트보드로 분석할 지문을 고르는 화면 (관리자 "지문 즐겨찾기"의 모든 지문)
 export default function AnalyzeList() {
@@ -38,7 +38,7 @@ export default function AnalyzeList() {
   }, []);
 
   if (items === undefined) {
-    return <LoadingOverlay label="지문 목록을 불러오는 중..." />;
+    return <LoadingDots full label="지문 목록을 불러오는 중" />;
   }
 
   return (

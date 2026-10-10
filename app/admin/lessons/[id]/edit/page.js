@@ -15,6 +15,7 @@ import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 import LessonForm, { partsToEditable, findWordPartsToEditable, errorPartsToEditable } from "@/components/LessonForm";
 import { orderWordsToEditable } from "@/components/OrderQuestionEditor";
 import { summaryPartsToEditable } from "@/components/SummaryQuestionEditor";
+import LoadingDots from "@/components/LoadingDots";
 
 export default function EditLesson() {
   const { id } = useParams();
@@ -76,9 +77,7 @@ export default function EditLesson() {
 
   if (user === undefined || (loading && !lesson)) {
     return (
-      <div className="page">
-        <p className="muted">불러오는 중...</p>
-      </div>
+      <LoadingDots full />
     );
   }
 
