@@ -6,8 +6,8 @@ import Link from "next/link";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { readWithRecovery } from "@/lib/firestoreRead";
-import { whiteboardKey } from "@/lib/whiteboardStorage";
-import LoadingOverlay from "@/components/LoadingOverlay";
+import { loadPrefs, whiteboardKey } from "@/lib/whiteboardStorage";
+import LoadingDots from "@/components/LoadingDots";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 import PassageWhiteboard from "@/components/PassageWhiteboard";
 
@@ -15,6 +15,19 @@ export default function AnalyzePassage() {
   const { id } = useParams();
   const [passage, setPassage] = useState(undefined); // undefined = 로딩 중, null = 없음
   const [loadError, setLoadError] = useState("");
+  const [dotsGone, setDotsGone] = useState(false);
+  const [infinite, setInfinite] = useState(false); // 로딩 화면 배경도 보드 종류에 맞춤
+
+  useEffect(() => {
+    setInfinite(loadPrefs().boardMode === "infinite");
+  }, []);
+
+  // 다 불러오면 점이 서서히 사라지고 그 뒤에서 화이트보드가 나타납니다.
+  useEffect(() => {
+    if (!passage) return;
+    const t = setTimeout(() => setDotsGone(true), 400);
+    return () => clearTimeout(t);
+  }, [passage]);
 
   useEffect(() => {
     if (!id) return;
@@ -33,7 +46,7 @@ export default function AnalyzePassage() {
   }, [id]);
 
   if (passage === undefined) {
-    return <LoadingOverlay label="지문을 불러오는 중..." />;
+    return <LoadingDots full whiteboard infinite={infinite} label="지문을 불러오는 중" />;
   }
 
   if (passage === null) {
@@ -51,6 +64,9 @@ export default function AnalyzePassage() {
   }
 
   return (
-    <PassageWhiteboard storageKey={whiteboardKey(id)} title={passage.title} text={passage.text} backHref="/analyze" />
+    <>
+      <PassageWhiteboard storageKey={whiteboardKey(id)} title={passage.title} text={passage.text} backHref="/analyze" />
+      {!dotsGone && <LoadingDots full whiteboard infinite={infinite} leaving />}
+    </>
   );
 }

@@ -20,6 +20,7 @@ import { useDragReorder } from "@/lib/useDragReorder";
 import { sortPassages, topOrder } from "@/lib/sortByOrder";
 import AdminTopbar from "@/components/AdminTopbar";
 import { withTimeout } from "@/lib/withTimeout";
+import { PassageCardSkeleton } from "@/components/Skeleton";
 
 export default function PassageLibrary() {
   const user = useAdminAuth();
@@ -177,7 +178,7 @@ export default function PassageLibrary() {
         )}
         {error && <p className="error-text">{error}</p>}
         {loading ? (
-          <p className="muted">불러오는 중...</p>
+          <PassageCardSkeleton />
         ) : passages.length === 0 ? (
           <p className="muted">아직 저장된 지문이 없습니다.</p>
         ) : (

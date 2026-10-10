@@ -9,6 +9,7 @@ import { auth, db } from "@/lib/firebase";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 import { normalizeLesson } from "@/lib/normalizeLesson";
 import { lookupQuestion } from "@/lib/lookupQuestion";
+import LoadingDots from "@/components/LoadingDots";
 import {
   studentKeyOf,
   buildDateGroups,
@@ -64,9 +65,7 @@ export default function LessonSubmissions() {
 
   if (user === undefined || loading) {
     return (
-      <div className="page">
-        <p className="muted">불러오는 중...</p>
-      </div>
+      <LoadingDots full />
     );
   }
 

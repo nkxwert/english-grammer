@@ -19,6 +19,7 @@ import { useAdminAuth } from "@/lib/useAdminAuth";
 import { useDragReorder } from "@/lib/useDragReorder";
 import { sortLessons } from "@/lib/sortByOrder";
 import AdminTopbar from "@/components/AdminTopbar";
+import LoadingDots from "@/components/LoadingDots";
 
 function questionCount(l) {
   if (l.category === "essay") {
@@ -158,7 +159,7 @@ export default function AdminDashboard() {
           </button>
         </div>
         {loadingLessons ? (
-          <p className="muted">불러오는 중...</p>
+          <LoadingDots />
         ) : displayLessons.length === 0 ? (
           <p className="muted">이 카테고리에는 아직 만든 수업이 없습니다.</p>
         ) : (

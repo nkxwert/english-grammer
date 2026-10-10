@@ -6,7 +6,7 @@ import { collection, getDocs, orderBy, query } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { readWithRecovery } from "@/lib/firestoreRead";
 import { sortLessons } from "@/lib/sortByOrder";
-import LoadingOverlay from "@/components/LoadingOverlay";
+import LoadingDots from "@/components/LoadingDots";
 import { withTimeout } from "@/lib/withTimeout";
 
 function questionCount(l) {
@@ -74,7 +74,7 @@ export default function Home() {
   }, []);
 
   if (lessons === undefined) {
-    return <LoadingOverlay label="수업 목록을 불러오는 중..." />;
+    return <LoadingDots full label="수업 목록을 불러오는 중" />;
   }
 
   const generalLessons = lessons.filter((l) => (l.category || "general") === "general");

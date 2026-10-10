@@ -10,6 +10,7 @@ import { withTimeout } from "@/lib/withTimeout";
 import { normalizeLesson } from "@/lib/normalizeLesson";
 import { lookupQuestion } from "@/lib/lookupQuestion";
 import { buildDateGroups, formatTime } from "@/lib/submissionHelpers";
+import LoadingDots from "@/components/LoadingDots";
 
 function toDateInputValue(d) {
   // <input type="date">가 기대하는 YYYY-MM-DD 형식으로 변환
@@ -234,7 +235,7 @@ export default function AllSubmissions() {
       )}
 
       {loading ? (
-        <p className="muted">불러오는 중...</p>
+        <LoadingDots />
       ) : (
         <div className="section">
           <p className="muted" style={{ marginBottom: 16 }}>

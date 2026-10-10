@@ -7,6 +7,7 @@ import { addDoc, collection, doc, getDoc, serverTimestamp } from "firebase/fires
 import { db } from "@/lib/firebase";
 import { readWithRecovery } from "@/lib/firestoreRead";
 import LoadingOverlay from "@/components/LoadingOverlay";
+import LoadingDots from "@/components/LoadingDots";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 import BlankFillQuestion from "@/components/BlankFillQuestion";
 import GrammarErrorPlay from "@/components/GrammarErrorPlay";
@@ -508,7 +509,7 @@ export default function LessonPractice() {
   }
 
   if (lesson === undefined) {
-    return <LoadingOverlay label="수업을 불러오는 중..." />;
+    return <LoadingDots full label="수업을 불러오는 중" />;
   }
 
   if (lesson === null) {
