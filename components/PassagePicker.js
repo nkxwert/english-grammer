@@ -6,7 +6,7 @@ import { db } from "@/lib/firebase";
 import { readWithRecovery } from "@/lib/firestoreRead";
 import { sortPassages } from "@/lib/sortByOrder";
 import { withTimeout } from "@/lib/withTimeout";
-import LoadingDots from "@/components/LoadingDots";
+import { PassagePickerSkeleton } from "@/components/Skeleton";
 
 export default function PassagePicker({ onSelect }) {
   const [open, setOpen] = useState(false);
@@ -59,7 +59,7 @@ export default function PassagePicker({ onSelect }) {
               boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
             }}
           >
-            {loading && passages === null && <LoadingDots />}
+            {loading && passages === null && <PassagePickerSkeleton />}
             {error && <p className="error-text" style={{ padding: 10, margin: 0 }}>{error}</p>}
             {passages && passages.length === 0 && (
               <p className="muted" style={{ padding: 10, margin: 0 }}>

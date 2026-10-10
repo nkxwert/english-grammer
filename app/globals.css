@@ -313,6 +313,59 @@ th {
   padding: 16px 4px;
 }
 
+/* 지문 화이트보드를 불러올 때: 화이트보드 배경·보라색 점, 다 불러오면 서서히 사라지며 화이트보드가 나타남 */
+.loading-full.loading-wb {
+  background: #f1f3f5;
+}
+
+.loading-full.loading-wb-infinite {
+  background: #fff;
+}
+
+.dots.dots-wb i {
+  background: #6965db;
+}
+
+.loading-full.leaving {
+  pointer-events: none;
+  animation: fade-out 0.35s ease-out forwards;
+}
+
+@keyframes fade-out {
+  to { opacity: 0; }
+}
+
+.fade-in {
+  animation: fade-in 0.3s ease-out;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+
+/* 스켈레톤: 회색 상자 위로 밝은 빛이 왼쪽→오른쪽으로 은은하게 지나감 */
+.sk {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #ecede8 25%, #f7f8f4 50%, #ecede8 75%);
+  background-size: 200% 100%;
+  animation: sk-shimmer 1.4s ease-in-out infinite;
+}
+
+.sk-row {
+  cursor: default;
+}
+
+@keyframes sk-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk { animation: none; }
+  .fade-in, .loading-full.leaving { animation-duration: 0.01s; }
+}
+
 .locked-box {
   border: 1px dashed var(--line);
   border-radius: 4px;

@@ -7,7 +7,7 @@ import { db } from "@/lib/firebase";
 import { readWithRecovery } from "@/lib/firestoreRead";
 import { sortPassages } from "@/lib/sortByOrder";
 import { hasBoard, whiteboardKey } from "@/lib/whiteboardStorage";
-import LoadingDots from "@/components/LoadingDots";
+import { PassagePickSkeleton } from "@/components/Skeleton";
 
 // 학생이 화이트보드로 분석할 지문을 고르는 화면 (관리자 "지문 즐겨찾기"의 모든 지문)
 export default function AnalyzeList() {
@@ -37,10 +37,6 @@ export default function AnalyzeList() {
     })();
   }, []);
 
-  if (items === undefined) {
-    return <LoadingDots full label="지문 목록을 불러오는 중" />;
-  }
-
   return (
     <div className="page">
       <div className="topbar">
@@ -59,12 +55,14 @@ export default function AnalyzeList() {
       </div>
 
       <div className="section">
-        {loadError ? (
+        {items === undefined ? (
+          <PassagePickSkeleton />
+        ) : loadError ? (
           <p className="error-text">{loadError}</p>
         ) : items.length === 0 ? (
           <p className="muted">아직 분석할 수 있는 지문이 없습니다.</p>
         ) : (
-          <div className="card">
+          <div className="card fade-in">
             {items.map((it) => (
               <Link key={it.id} href={`/analyze/${it.id}`} className="passage-pick-item">
                 <div style={{ minWidth: 0 }}>
