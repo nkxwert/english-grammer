@@ -237,7 +237,7 @@ th {
   word-break: break-all;
 }
 
-/* 채점 중: 게이지(채점 끝난 문제 수만큼 참) + 지금 채점 중인 문제 */
+/* 채점 중: 문제마다 한 몫씩 채우는 긴 게이지 + 지금 채점 중인 문제 */
 .grading-overlay {
   position: fixed;
   inset: 0;
