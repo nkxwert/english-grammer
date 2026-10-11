@@ -6,7 +6,7 @@ import Link from "next/link";
 import { addDoc, collection, doc, getDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { readWithRecovery } from "@/lib/firestoreRead";
-import LoadingOverlay from "@/components/LoadingOverlay";
+import GradingGauge from "@/components/GradingGauge";
 import LoadingDots from "@/components/LoadingDots";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 import BlankFillQuestion from "@/components/BlankFillQuestion";
@@ -514,7 +514,7 @@ export default function LessonPractice() {
 
   if (lesson === null) {
     return (
-      <div className="page">
+      <div className="page fade-in">
         <div className="topbar">
           <div className="brand">영작 연습장</div>
         </div>
@@ -525,7 +525,7 @@ export default function LessonPractice() {
 
   if (lesson.hidden) {
     return (
-      <div className="page">
+      <div className="page fade-in">
         <p>이 수업은 현재 비공개 상태입니다. 선생님께 문의해주세요.</p>
       </div>
     );
@@ -533,7 +533,7 @@ export default function LessonPractice() {
 
   if (!nameConfirmed) {
     return (
-      <div className="page">
+      <div className="page fade-in">
         <div className="topbar">
           <div className="brand">영작 연습장</div>
         </div>
@@ -572,12 +572,9 @@ export default function LessonPractice() {
   }
 
   return (
-    <div className="page">
+    <div className="page fade-in">
       {grading && (
-        <LoadingOverlay
-          label={`채점 중입니다 (${completedCount}/${totalCount})`}
-          sublabel={`${(elapsedMs / 1000).toFixed(1)}초`}
-        />
+        <GradingGauge done={completedCount} total={totalCount} elapsedMs={elapsedMs} />
       )}
 
       <div className="topbar">

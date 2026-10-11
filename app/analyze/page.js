@@ -58,9 +58,9 @@ export default function AnalyzeList() {
         {items === undefined ? (
           <PassagePickSkeleton />
         ) : loadError ? (
-          <p className="error-text">{loadError}</p>
+          <p className="error-text fade-in">{loadError}</p>
         ) : items.length === 0 ? (
-          <p className="muted">아직 분석할 수 있는 지문이 없습니다.</p>
+          <p className="muted fade-in">아직 분석할 수 있는 지문이 없습니다.</p>
         ) : (
           <div className="card fade-in">
             {items.map((it) => (

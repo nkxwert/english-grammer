@@ -83,7 +83,7 @@ export default function EditLesson() {
 
   if (!lesson) {
     return (
-      <div className="page">
+      <div className="page fade-in">
         <AdminTopbar />
         {loadError ? (
           <p className="error-text" style={{ marginTop: 24 }}>{loadError}</p>
@@ -169,7 +169,7 @@ export default function EditLesson() {
       : [];
 
   return (
-    <div className="page">
+    <div className="page fade-in">
       <AdminTopbar />
 
       <h1 style={{ marginBottom: 20 }}>수업 수정</h1>

@@ -237,7 +237,7 @@ export default function AllSubmissions() {
       {loading ? (
         <LoadingDots />
       ) : (
-        <div className="section">
+        <div className="section fade-in">
           <p className="muted" style={{ marginBottom: 16 }}>
             {filteredSubmissions.length}건
           </p>
