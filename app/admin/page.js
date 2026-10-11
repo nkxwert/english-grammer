@@ -161,9 +161,9 @@ export default function AdminDashboard() {
         {loadingLessons ? (
           <LoadingDots />
         ) : displayLessons.length === 0 ? (
-          <p className="muted">이 카테고리에는 아직 만든 수업이 없습니다.</p>
+          <p className="muted fade-in">이 카테고리에는 아직 만든 수업이 없습니다.</p>
         ) : (
-          <div className="card">
+          <div className="card fade-in">
             {displayLessons.map((l) => {
               const handle = handleProps(l.id, displayIds);
               return (

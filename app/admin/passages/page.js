@@ -180,10 +180,10 @@ export default function PassageLibrary() {
         {loading ? (
           <PassageCardSkeleton />
         ) : passages.length === 0 ? (
-          <p className="muted">아직 저장된 지문이 없습니다.</p>
+          <p className="muted fade-in">아직 저장된 지문이 없습니다.</p>
         ) : (
           passages.map((p) => (
-            <div key={p.id} ref={itemRef(p.id)} className="card" style={itemStyle(p.id)}>
+            <div key={p.id} ref={itemRef(p.id)} className="card fade-in" style={itemStyle(p.id)}>
               {editingId === p.id ? (
                 <>
                   <div className="field">

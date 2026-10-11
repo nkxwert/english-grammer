@@ -82,7 +82,7 @@ export default function Home() {
   const visibleLessons = activeTab === "essay" ? essayLessons : generalLessons;
 
   return (
-    <div className="page">
+    <div className="page fade-in">
       <div className="topbar">
         <div className="brand">영작 연습장</div>
         <div className="actions">

@@ -95,7 +95,7 @@ export default function AdminSettings() {
   }
 
   return (
-    <div className="page">
+    <div className="page fade-in">
       <AdminTopbar />
 
       <div className="section">

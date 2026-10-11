@@ -71,7 +71,7 @@ export default function LessonSubmissions() {
 
   if (!lesson) {
     return (
-      <div className="page">
+      <div className="page fade-in">
         <div className="topbar">
           <div className="brand">영작 연습장 · 관리자</div>
         </div>
@@ -142,7 +142,7 @@ export default function LessonSubmissions() {
   }
 
   return (
-    <div className="page">
+    <div className="page fade-in">
       <div className="topbar">
         <div className="brand">영작 연습장 · 관리자</div>
         <div className="actions">
