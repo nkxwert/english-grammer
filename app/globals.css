@@ -237,7 +237,7 @@ th {
   word-break: break-all;
 }
 
-/* 채점 중: 문제 수만큼 칸이 나뉜 게이지 + 지금 채점 중인 문제 */
+/* 채점 중: 문제마다 한 몫씩 채우는 긴 게이지 + 지금 채점 중인 문제 */
 .grading-overlay {
   position: fixed;
   inset: 0;
@@ -252,53 +252,29 @@ th {
 }
 
 .gauge {
-  display: flex;
   width: 260px;
   max-width: 80vw;
   height: 8px;
-}
-
-/* 문제 한 칸: 대기(회색) → 채점 중(연한 강조색 + 빛) → 끝(강조색) / 오류(연한 빨강) */
-.gauge-seg {
-  position: relative;
-  flex: 1;
-  min-width: 0;
   border-radius: 999px;
   background: var(--line);
   overflow: hidden;
 }
 
-.gauge-seg::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
+.gauge-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
   background: var(--accent);
-  transform: scaleX(0);
-  transform-origin: left center;
-  transition: transform 0.3s ease-out, background-color 0.3s ease-out;
+  transition: width 0.3s ease-out;
+  overflow: hidden;
 }
 
-.gauge-seg.run::before {
-  transform: scaleX(1);
-  background: #e3c49c;
-}
-
-.gauge-seg.ok::before {
-  transform: scaleX(1);
-}
-
-.gauge-seg.err::before {
-  transform: scaleX(1);
-  background: #e9a796;
-}
-
-/* 채점 중인 칸 위로 밝은 빛이 지나감 */
-.gauge-seg.run::after {
+/* 채운 부분 위로 밝은 빛이 지나가며 아직 채점 중임을 보여 줌 */
+.gauge-fill::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
   transform: translateX(-100%);
   animation: gauge-shine 1.2s ease-in-out infinite;
 }
@@ -315,8 +291,8 @@ th {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .gauge-seg::before { transition: none; }
-  .gauge-seg.run::after { animation: none; display: none; }
+  .gauge-fill { transition: none; }
+  .gauge-fill::after { animation: none; display: none; }
 }
 
 /* 점 3개 로딩 표시: 점이 왼쪽→오른쪽으로 물결치듯 살짝 튀며 흐려졌다 진해짐 */
