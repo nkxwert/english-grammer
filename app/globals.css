@@ -237,7 +237,7 @@ th {
   word-break: break-all;
 }
 
-/* 채점 중: 게이지(채점 끝난 문제 수만큼 참) + 경과 시간 */
+/* 채점 중: 게이지(채점 끝난 문제 수만큼 참) + 지금 채점 중인 문제 */
 .grading-overlay {
   position: fixed;
   inset: 0;
@@ -283,11 +283,11 @@ th {
   to { transform: translateX(100%); }
 }
 
-.gauge-time {
+.gauge-text {
   margin: 0;
   font-size: 14px;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { addDoc, collection, doc, getDoc, serverTimestamp } from "firebase/firestore";
@@ -113,9 +113,8 @@ export default function LessonPractice() {
   const [grading, setGrading] = useState(false);
   const [completedCount, setCompletedCount] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
-  const [elapsedMs, setElapsedMs] = useState(0);
+  const [gradingNow, setGradingNow] = useState([]); // 지금 채점 중인 문제 [{ order, label }]
   const [copiedId, setCopiedId] = useState(null);
-  const timerRef = useRef(null);
 
   useEffect(() => {
     if (!id) return;
@@ -130,12 +129,6 @@ export default function LessonPractice() {
       }
     })();
   }, [id]);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, []);
 
   const isEssay = lesson?.category === "essay";
   const grammarPoints = lesson?.grammarPoints || [];
@@ -431,29 +424,30 @@ export default function LessonPractice() {
 
     // 이미 정상 채점된 문제는 건너뛰고, 아직 안 했거나 오류가 난 문제만 채점합니다.
     const blankNotDone = (q) => (b) => !isOk(results[q.id]?.perBlank?.[b.id]);
+    // 문제마다 화면에 보이는 이름(채점 중 게이지 아래에 표시)과 채점 함수를 묶습니다.
+    const blanksOf = (q, num, grade) => {
+      const blanks = q.parts.filter((p) => p.type === "blank");
+      return blanks
+        .filter(blankNotDone(q))
+        .map((b) => ({ label: blanks.length > 1 ? `${num}번 (${b.marker}) 빈칸` : `${num}번`, run: () => grade(q, b) }));
+    };
+    const pending = (list, title, grade) =>
+      list.flatMap((q, i) => (isOk(results[q.id]) ? [] : [{ label: `${title} ${i + 1}번`, run: () => grade(q) }]));
     const jobs = isEssay
       ? [
-          ...summaryQuestions.flatMap((q) =>
-            q.parts
-              .filter((p) => p.type === "blank")
-              .filter(blankNotDone(q))
-              .map((b) => () => gradeOneSummaryBlank(q, b))
+          ...summaryQuestions.flatMap((q, i) => blanksOf(q, i + 1, gradeOneSummaryBlank)),
+          ...findWordQuestions.flatMap((q, i) => blanksOf(q, summaryQuestions.length + i + 1, gradeOneFindWordBlank)),
+          ...conditionQuestions.flatMap((q, i) =>
+            isOk(results[q.id])
+              ? []
+              : [{ label: `${summaryQuestions.length + findWordQuestions.length + i + 1}번`, run: () => gradeOneCondition(q) }]
           ),
-          ...findWordQuestions.flatMap((q) =>
-            q.parts
-              .filter((p) => p.type === "blank")
-              .filter(blankNotDone(q))
-              .map((b) => () => gradeOneFindWordBlank(q, b))
-          ),
-          ...conditionQuestions.filter((q) => !isOk(results[q.id])).map((q) => () => gradeOneCondition(q)),
         ]
       : [
-          ...grammarPoints.filter((p) => !isOk(results[p.id])).map((p) => () => gradeOnePoint(p)),
-          ...blankQuestions.filter((q) => !isOk(results[q.id])).map((q) => () => gradeOneBlank(q)),
-          ...orderQuestions.filter((q) => !isOk(results[q.id])).map((q) => () => gradeOneOrder(q)),
-          ...grammarErrorQuestions
-            .filter((q) => !isOk(results[q.id]))
-            .map((q) => () => gradeOneGrammarError(q)),
+          ...pending(grammarPoints, "영작 문제", gradeOnePoint),
+          ...pending(orderQuestions, "순서 맞추기", gradeOneOrder),
+          ...pending(blankQuestions, "단어 넣기", gradeOneBlank),
+          ...pending(grammarErrorQuestions, "어법 오류 고치기", gradeOneGrammarError),
         ];
 
     if (jobs.length === 0) return;
@@ -461,21 +455,18 @@ export default function LessonPractice() {
     setGrading(true);
     setCompletedCount(0);
     setTotalCount(jobs.length);
-    setElapsedMs(0);
+    setGradingNow([]);
 
-    // 매 프레임마다 화면 전체를 다시 그리면 휴대폰에서 버벅여서 0.1초 간격으로만 갱신합니다.
-    const startTime = performance.now();
-    timerRef.current = setInterval(() => {
-      setElapsedMs(Math.round(performance.now() - startTime));
-    }, 100);
-
-    try {
-      await runWithConcurrency(jobs, 4);
-    } finally {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    setElapsedMs(Math.round(performance.now() - startTime));
+    // 채점을 시작한 문제는 목록에 넣고, 끝나면 뺍니다. (동시에 최대 4개)
+    const tracked = jobs.map((job, order) => async () => {
+      setGradingNow((prev) => [...prev, { order, label: job.label }].sort((a, b) => a.order - b.order));
+      try {
+        await job.run();
+      } finally {
+        setGradingNow((prev) => prev.filter((g) => g.order !== order));
+      }
+    });
+    await runWithConcurrency(tracked, 4);
     setGrading(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -486,7 +477,6 @@ export default function LessonPractice() {
     setResults({});
     setCompletedCount(0);
     setTotalCount(0);
-    setElapsedMs(0);
   }
 
   function copyError(label, key, err) {
@@ -574,7 +564,7 @@ export default function LessonPractice() {
   return (
     <div className="page fade-in">
       {grading && (
-        <GradingGauge done={completedCount} total={totalCount} elapsedMs={elapsedMs} />
+        <GradingGauge done={completedCount} total={totalCount} current={gradingNow} />
       )}
 
       <div className="topbar">
