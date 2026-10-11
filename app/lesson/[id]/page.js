@@ -114,6 +114,7 @@ export default function LessonPractice() {
   const [completedCount, setCompletedCount] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
   const [gradingNow, setGradingNow] = useState([]); // 지금 채점 중인 문제 [{ order, label }]
+  const [jobStatus, setJobStatus] = useState([]); // 채점할 문제마다 "wait" | "run" | "ok" | "err" (게이지 칸 색)
   const [copiedId, setCopiedId] = useState(null);
 
   useEffect(() => {
@@ -220,6 +221,7 @@ export default function LessonPractice() {
         ...prev,
         [point.id]: { error: true, message: err.message, status: err.status, raw: err.raw, timestamp: new Date().toISOString() },
       }));
+      return false; // 채점 오류 (게이지 칸을 빨갛게)
     } finally {
       setCompletedCount((c) => c + 1);
     }
@@ -296,6 +298,7 @@ export default function LessonPractice() {
         ...prev,
         [q.id]: { error: true, message: err.message, status: err.status, raw: err.raw, timestamp: new Date().toISOString() },
       }));
+      return false; // 채점 오류 (게이지 칸을 빨갛게)
     } finally {
       setCompletedCount((c) => c + 1);
     }
@@ -348,6 +351,7 @@ export default function LessonPractice() {
         raw: err.raw,
         timestamp: new Date().toISOString(),
       });
+      return false; // 채점 오류 (게이지 칸을 빨갛게)
     } finally {
       setCompletedCount((c) => c + 1);
     }
@@ -383,6 +387,7 @@ export default function LessonPractice() {
         raw: err.raw,
         timestamp: new Date().toISOString(),
       });
+      return false; // 채점 오류 (게이지 칸을 빨갛게)
     } finally {
       setCompletedCount((c) => c + 1);
     }
@@ -414,6 +419,7 @@ export default function LessonPractice() {
         ...prev,
         [q.id]: { error: true, message: err.message, status: err.status, raw: err.raw, timestamp: new Date().toISOString() },
       }));
+      return false; // 채점 오류 (게이지 칸을 빨갛게)
     } finally {
       setCompletedCount((c) => c + 1);
     }
@@ -456,13 +462,18 @@ export default function LessonPractice() {
     setCompletedCount(0);
     setTotalCount(jobs.length);
     setGradingNow([]);
+    setJobStatus(jobs.map(() => "wait"));
+    const setStatus = (order, st) => setJobStatus((prev) => prev.map((v, i) => (i === order ? st : v)));
 
     // 채점을 시작한 문제는 목록에 넣고, 끝나면 뺍니다. (동시에 최대 4개)
     const tracked = jobs.map((job, order) => async () => {
       setGradingNow((prev) => [...prev, { order, label: job.label }].sort((a, b) => a.order - b.order));
+      setStatus(order, "run");
+      let ok = false;
       try {
-        await job.run();
+        ok = (await job.run()) !== false;
       } finally {
+        setStatus(order, ok ? "ok" : "err");
         setGradingNow((prev) => prev.filter((g) => g.order !== order));
       }
     });
@@ -564,7 +575,7 @@ export default function LessonPractice() {
   return (
     <div className="page fade-in">
       {grading && (
-        <GradingGauge done={completedCount} total={totalCount} current={gradingNow} />
+        <GradingGauge statuses={jobStatus} current={gradingNow} />
       )}
 
       <div className="topbar">
