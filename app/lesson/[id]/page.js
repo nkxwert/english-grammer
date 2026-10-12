@@ -7,6 +7,8 @@ import { addDoc, collection, doc, getDoc, serverTimestamp } from "firebase/fires
 import { db } from "@/lib/firebase";
 import { readWithRecovery } from "@/lib/firestoreRead";
 import GradingGauge from "@/components/GradingGauge";
+import LessonNotes from "@/components/LessonNotes";
+import { loadSitePrefs } from "@/lib/sitePrefs";
 import LoadingDots from "@/components/LoadingDots";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 import BlankFillQuestion from "@/components/BlankFillQuestion";
@@ -132,6 +134,12 @@ export default function LessonPractice() {
   }, [id]);
 
   const isEssay = lesson?.category === "essay";
+  // 논술형 수업 필기 도구 (홈 화면 "설정"에서 끌 수 있음)
+  const [notesEnabled, setNotesEnabled] = useState(false);
+  useEffect(() => {
+    setNotesEnabled(loadSitePrefs().notesEnabled);
+  }, []);
+  const showNotes = isEssay && notesEnabled;
   const grammarPoints = lesson?.grammarPoints || [];
   const blankQuestions = lesson?.blankQuestions || [];
   const orderQuestions = lesson?.orderQuestions || [];
@@ -573,7 +581,7 @@ export default function LessonPractice() {
   }
 
   return (
-    <div className="page fade-in">
+    <div className={`page fade-in${showNotes ? " has-notes" : ""}`} data-note-root>
       {grading && (
         <GradingGauge statuses={jobStatus} current={gradingNow} />
       )}
@@ -725,7 +733,7 @@ export default function LessonPractice() {
 
             if (item.type === "summary") {
               return (
-                <div key={q.id} className="card">
+                <div key={q.id} className="card" data-note-anchor={q.id}>
                   <p style={{ fontWeight: 500, marginBottom: 12 }}>
                     {num}. {summaryInstruction(q)}
                   </p>
@@ -744,7 +752,7 @@ export default function LessonPractice() {
 
             if (item.type === "findword") {
               return (
-                <div key={q.id} className="card">
+                <div key={q.id} className="card" data-note-anchor={q.id}>
                   <p style={{ fontWeight: 500, marginBottom: 12 }}>
                     {num}. 다음 글을 읽고 빈칸에 들어갈 말을 본문에서 찾아 쓰시오.
                   </p>
@@ -763,7 +771,7 @@ export default function LessonPractice() {
 
             const result = results[q.id];
             return (
-              <div key={q.id} className="card">
+              <div key={q.id} className="card" data-note-anchor={q.id}>
                 <p style={{ fontWeight: 500, marginBottom: 12 }}>
                   {num}. 다음 글을 읽고 밑줄 친 우리말을 &lt;조건&gt;에 맞추어 영작하시오.
                 </p>
@@ -806,6 +814,7 @@ export default function LessonPractice() {
           </div>
         )}
       </div>
+      {showNotes && <LessonNotes storageKey={`lessonnotes:v1:${lesson.id}`} />}
     </div>
   );
 }

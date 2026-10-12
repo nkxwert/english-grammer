@@ -7,6 +7,7 @@ import { db } from "@/lib/firebase";
 import { readWithRecovery } from "@/lib/firestoreRead";
 import { sortLessons } from "@/lib/sortByOrder";
 import LoadingDots from "@/components/LoadingDots";
+import SiteSettings from "@/components/SiteSettings";
 import { withTimeout } from "@/lib/withTimeout";
 
 function questionCount(l) {
@@ -86,7 +87,7 @@ export default function Home() {
       <div className="topbar">
         <div className="brand">영작 연습장</div>
         <div className="actions">
-          <Link href="/admin/login">선생님 로그인</Link>
+          <SiteSettings />
         </div>
       </div>
 
