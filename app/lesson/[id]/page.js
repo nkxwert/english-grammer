@@ -28,6 +28,20 @@ function isOk(r) {
   return !!r && !r.error;
 }
 
+// 모든 문제를 채점받았는지
+function isAllGraded(lesson, results) {
+  if (lesson.category === "essay") {
+    return (
+      (lesson.summaryQuestions || []).every((q) => isMultiBlankDone(q, results[q.id])) &&
+      (lesson.findWordQuestions || []).every((q) => isMultiBlankDone(q, results[q.id])) &&
+      (lesson.conditionQuestions || []).every((q) => isOk(results[q.id]))
+    );
+  }
+  return ["grammarPoints", "blankQuestions", "orderQuestions", "grammarErrorQuestions"].every((k) =>
+    (lesson[k] || []).every((q) => isOk(results[q.id]))
+  );
+}
+
 // 빈칸 여러 개짜리 문제는 모든 빈칸이 정상 채점되어야 끝난 것으로 봅니다.
 function isMultiBlankDone(q, r) {
   if (!r || !r.perBlank) return false;
@@ -136,11 +150,11 @@ export default function LessonPractice() {
         setLesson(loaded);
         if (!loaded) return;
         pruneLessonDrafts();
-        if (d && draftHasWork(d)) {
-          setPendingDraft(d);
+        if (d && draftHasWork(d) && !isAllGraded(loaded, d.results)) {
+          setPendingDraft(d); // 항상 물어본 뒤에만 불러옴
           return;
         }
-        if (d) applyDraft(d); // 이름만 적어 둔 경우는 묻지 않고 그대로
+        if (d) clearLessonDraft(loaded.id); // 다 풀고 끝났거나 이름만 적어 둔 것은 처음부터
         setDraftReady(true);
       } catch (err) {
         console.error(err);
@@ -151,16 +165,6 @@ export default function LessonPractice() {
   }, [id]);
 
   const draftRef = useRef(null);
-  useEffect(() => {
-    if (!draftReady || !lesson) return;
-    draftRef.current = { lessonId: lesson.id, data: { studentName, studentNumber, nameConfirmed, answers, results } };
-    const t = setTimeout(() => {
-      saveLessonDraft(lesson.id, draftRef.current.data);
-      draftRef.current = null;
-    }, 300);
-    return () => clearTimeout(t);
-  }, [draftReady, lesson, studentName, studentNumber, nameConfirmed, answers, results]);
-
   // 저장 대기 중에 화면을 떠나면 바로 저장
   useEffect(() => {
     const flush = () => {
@@ -247,21 +251,23 @@ export default function LessonPractice() {
     return gpOk && bqOk && oqOk && geqOk;
   }, [lesson, answers, isEssay, grammarPoints, blankQuestions, orderQuestions, grammarErrorQuestions, summaryQuestions, findWordQuestions, conditionQuestions]);
 
-  const allAttempted = useMemo(() => {
-    if (!lesson) return false;
-    if (isEssay) {
-      const sOk = summaryQuestions.every((q) => isMultiBlankDone(q, results[q.id]));
-      const fOk = findWordQuestions.every((q) => isMultiBlankDone(q, results[q.id]));
-      const cOk = conditionQuestions.every((q) => isOk(results[q.id]));
-      return sOk && fOk && cOk;
+  const allAttempted = useMemo(() => !!lesson && isAllGraded(lesson, results), [lesson, results]);
+
+  // 다 채점받은 수업은 임시저장하지 않음 (다시 들어와도 "이어서 풀까요?"가 뜨지 않게)
+  useEffect(() => {
+    if (!draftReady || !lesson) return;
+    if (allAttempted) {
+      draftRef.current = null;
+      clearLessonDraft(lesson.id);
+      return;
     }
-    return (
-      grammarPoints.every((p) => isOk(results[p.id])) &&
-      blankQuestions.every((q) => isOk(results[q.id])) &&
-      orderQuestions.every((q) => isOk(results[q.id])) &&
-      grammarErrorQuestions.every((q) => isOk(results[q.id]))
-    );
-  }, [lesson, results, isEssay, grammarPoints, blankQuestions, orderQuestions, grammarErrorQuestions, summaryQuestions, findWordQuestions, conditionQuestions]);
+    draftRef.current = { lessonId: lesson.id, data: { studentName, studentNumber, nameConfirmed, answers, results } };
+    const t = setTimeout(() => {
+      saveLessonDraft(lesson.id, draftRef.current.data);
+      draftRef.current = null;
+    }, 300);
+    return () => clearTimeout(t);
+  }, [draftReady, lesson, allAttempted, studentName, studentNumber, nameConfirmed, answers, results]);
 
   // 일부 문제가 채점 오류로 끝났는지 (다시 채점 버튼 문구용)
   const hasGradeErrors = Object.values(results).some(
