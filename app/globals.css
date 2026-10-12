@@ -1172,7 +1172,9 @@ th {
   transform: translateX(18px);
 }
 
-/* ---- 논술형 수업 필기 ---- */
+/* ---- 논술형 수업 필기 ----
+   펜 버튼·필기 막대의 아래 여백은 "기본 여백"과 "화면 아래 안전 영역" 중 큰 쪽만 씀.
+   (둘을 더하면 크롬에서 스크롤해 주소창이 숨을 때 안전 영역이 생기며 막대가 위로 떠오름) */
 .page.has-notes {
   padding-bottom: 160px;
 }
@@ -1207,8 +1209,8 @@ th {
 
 .ln-fab {
   position: fixed;
-  right: calc(16px + env(safe-area-inset-right));
-  bottom: calc(16px + env(safe-area-inset-bottom));
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
   z-index: 60;
   width: 52px;
   height: 52px;
@@ -1238,7 +1240,7 @@ th {
 .ln-bar {
   position: fixed;
   left: 50%;
-  bottom: calc(14px + env(safe-area-inset-bottom));
+  bottom: max(14px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 60;
   display: flex;
@@ -1367,7 +1369,7 @@ th {
 .ln-pop-dock {
   position: fixed;
   left: 50%;
-  bottom: calc(96px + env(safe-area-inset-bottom));
+  bottom: calc(82px + max(14px, env(safe-area-inset-bottom)));
   transform: translateX(-50%);
   z-index: 61;
 }
