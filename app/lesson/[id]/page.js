@@ -146,18 +146,15 @@ export default function LessonPractice() {
         const snap = await readWithRecovery(() => getDoc(doc(db, "lessons", id)));
         const loaded = snap.exists() ? normalizeLesson(snap.id, snap.data()) : null;
         // 잘못 나갔다 들어와도 쓰던 답이 남도록 이 기기에 임시저장해 둔 게 있으면 불러올지 물어봄
-        let d = loaded ? loadLessonDraft(loaded.id) : null;
+        const d = loaded ? loadLessonDraft(loaded.id) : null;
         setLesson(loaded);
         if (!loaded) return;
         pruneLessonDrafts();
-        if (d && isAllGraded(loaded, d.results)) {
-          clearLessonDraft(loaded.id); // 다 풀고 끝난 수업은 처음부터
-          d = null;
-        } else if (d && draftHasWork(d)) {
-          setPendingDraft(d);
+        if (d && draftHasWork(d) && !isAllGraded(loaded, d.results)) {
+          setPendingDraft(d); // 항상 물어본 뒤에만 불러옴
           return;
         }
-        if (d) applyDraft(d); // 이름만 적어 둔 경우는 묻지 않고 그대로
+        if (d) clearLessonDraft(loaded.id); // 다 풀고 끝났거나 이름만 적어 둔 것은 처음부터
         setDraftReady(true);
       } catch (err) {
         console.error(err);
