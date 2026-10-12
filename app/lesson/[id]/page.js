@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { addDoc, collection, doc, getDoc, serverTimestamp } from "firebase/firestore";
@@ -20,6 +20,7 @@ import ConditionEssayQuestionPlay from "@/components/ConditionEssayQuestionPlay"
 import { normalizeLesson } from "@/lib/normalizeLesson";
 import { withTimeout } from "@/lib/withTimeout";
 import { copyText } from "@/lib/copyText";
+import { clearLessonDraft, draftHasWork, loadLessonDraft, pruneLessonDrafts, saveLessonDraft } from "@/lib/lessonDraft";
 
 // 채점 결과가 "정상적으로" 나왔는지 (오류 결과는 아직 안 푼 것으로 취급해서 다시 채점 가능)
 function isOk(r) {
@@ -118,13 +119,31 @@ export default function LessonPractice() {
   const [gradingNow, setGradingNow] = useState([]); // 지금 채점 중인 문제 [{ order, label }]
   const [jobStatus, setJobStatus] = useState([]); // 채점할 문제마다 "wait" | "run" | "ok" | "err" (게이지 칸 색)
   const [copiedId, setCopiedId] = useState(null);
+  const [draftReady, setDraftReady] = useState(false); // 임시저장을 불러온 뒤에만 저장 시작
+  const [draftRestored, setDraftRestored] = useState(false); // "이전에 쓰던 답을 불러왔어요" 알림
 
   useEffect(() => {
     if (!id) return;
     (async () => {
       try {
         const snap = await readWithRecovery(() => getDoc(doc(db, "lessons", id)));
-        setLesson(snap.exists() ? normalizeLesson(snap.id, snap.data()) : null);
+        const loaded = snap.exists() ? normalizeLesson(snap.id, snap.data()) : null;
+        // 잘못 나갔다 들어와도 쓰던 답이 남도록 이 기기에 임시저장해 둔 것을 함께 불러옴
+        // (수업과 같은 순간에 넣어야 이름 입력 화면이 잠깐 보였다 사라지지 않음)
+        const d = loaded ? loadLessonDraft(loaded.id) : null;
+        if (d) {
+          setStudentName(d.studentName);
+          setStudentNumber(d.studentNumber);
+          setNameConfirmed(d.nameConfirmed && !!d.studentName.trim() && !!d.studentNumber.trim());
+          setAnswers(d.answers);
+          setResults(d.results);
+          setDraftRestored(draftHasWork(d));
+        }
+        setLesson(loaded);
+        if (loaded) {
+          setDraftReady(true);
+          pruneLessonDrafts();
+        }
       } catch (err) {
         console.error(err);
         setLoadError("수업을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");
@@ -132,6 +151,42 @@ export default function LessonPractice() {
       }
     })();
   }, [id]);
+
+  const draftRef = useRef(null);
+  useEffect(() => {
+    if (!draftReady || !lesson) return;
+    draftRef.current = { lessonId: lesson.id, data: { studentName, studentNumber, nameConfirmed, answers, results } };
+    const t = setTimeout(() => {
+      saveLessonDraft(lesson.id, draftRef.current.data);
+      draftRef.current = null;
+    }, 300);
+    return () => clearTimeout(t);
+  }, [draftReady, lesson, studentName, studentNumber, nameConfirmed, answers, results]);
+
+  // 저장 대기 중에 화면을 떠나면 바로 저장
+  useEffect(() => {
+    const flush = () => {
+      const p = draftRef.current;
+      if (p) saveLessonDraft(p.lessonId, p.data);
+      draftRef.current = null;
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
+
+  function startOver() {
+    if (grading) return;
+    setAnswers({});
+    setResults({});
+    setCompletedCount(0);
+    setTotalCount(0);
+    setDraftRestored(false);
+    if (lesson) clearLessonDraft(lesson.id);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
 
   const isEssay = lesson?.category === "essay";
   // 논술형 수업 필기 도구 (홈 화면 "설정"에서 끌 수 있음)
@@ -491,11 +546,7 @@ export default function LessonPractice() {
   }
 
   function handleRetry() {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    setAnswers({});
-    setResults({});
-    setCompletedCount(0);
-    setTotalCount(0);
+    startOver();
   }
 
   function copyError(label, key, err) {
@@ -590,6 +641,16 @@ export default function LessonPractice() {
         <div className="brand">영작 연습장</div>
         <div className="muted">{studentName} · {studentNumber}</div>
       </div>
+
+      {draftRestored && (
+        <div className="draft-banner" role="status">
+          <span>이전에 쓰던 답을 불러왔어요.</span>
+          <span className="draft-banner-actions">
+            <button type="button" className="btn btn-outline" disabled={grading} onClick={startOver}>처음부터</button>
+            <button type="button" className="draft-banner-close" aria-label="알림 닫기" onClick={() => setDraftRestored(false)}>×</button>
+          </span>
+        </div>
+      )}
 
       <h1>{lesson.title}</h1>
 
