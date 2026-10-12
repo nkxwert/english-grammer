@@ -1177,11 +1177,17 @@ th {
   padding-bottom: 160px;
 }
 
-.ln-canvas {
-  position: fixed;
+/* 필기는 문제 카드마다 붙은 캔버스에 그려서, 스크롤할 때 다시 그리지 않습니다 */
+[data-note-anchor],
+[data-note-root] {
+  position: relative;
+}
+
+.ln-layer {
+  position: absolute;
   top: 0;
   left: 0;
-  z-index: 40;
+  z-index: 2;
   pointer-events: none;
 }
 
@@ -1215,6 +1221,7 @@ th {
   color: var(--ink);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
   cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
 }
 
 .ln-fab svg {
@@ -1247,6 +1254,30 @@ th {
 
 @keyframes ln-up {
   from { opacity: 0; transform: translate(-50%, 16px); }
+}
+
+.ln-bar.closing {
+  animation: ln-down 0.2s ease-in forwards;
+  pointer-events: none;
+}
+
+@keyframes ln-down {
+  to { opacity: 0; transform: translate(-50%, 16px); }
+}
+
+@keyframes ln-up-m {
+  from { opacity: 0; transform: translateY(16px); }
+}
+
+@keyframes ln-down-m {
+  to { opacity: 0; transform: translateY(16px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ln-bar,
+  .ln-bar.closing {
+    animation-duration: 0.01s;
+  }
 }
 
 .ln-group {
@@ -1373,7 +1404,39 @@ th {
 
 .ln-pop-more {
   min-width: 0;
+  width: 260px;
+  max-width: calc(100vw - 32px);
   padding: 6px;
+}
+
+.ln-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+}
+
+.ln-menu-row > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.ln-menu-title {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.ln-menu-desc {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.ln-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--line);
 }
 
 .ln-menu-item {
@@ -1409,6 +1472,49 @@ th {
   --wbx-border: #e9ecef;
 }
 
+/* 임시저장 불러옴 알림 */
+.draft-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 0 16px;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper-raised);
+  font-size: 14px;
+  animation: fade-in 0.25s ease-out;
+}
+
+.draft-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.draft-banner .btn {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.draft-banner-close {
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.draft-banner-close:hover {
+  background: var(--line);
+}
+
 /* 좁은 화면: 오른쪽 펜 버튼과 겹치지 않게 왼쪽에 붙이고, 넘치면 옆으로 밀어 보기 */
 @media (max-width: 560px) {
   .ln-bar {
@@ -1418,7 +1524,11 @@ th {
     gap: 8px;
     padding: 0 10px 0 8px;
     overflow-x: auto;
-    animation: none;
+    animation: ln-up-m 0.22s ease-out;
+  }
+
+  .ln-bar.closing {
+    animation: ln-down-m 0.2s ease-in forwards;
   }
 
   .ln-group { gap: 4px; }
