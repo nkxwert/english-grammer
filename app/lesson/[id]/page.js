@@ -104,6 +104,8 @@ function summaryInstruction(q) {
   return "다음 글과 요약문을 읽고 <조건>에 맞추어 작성하시오.";
 }
 
+const lessonNotesKey = (lessonId) => `lessonnotes:v1:${lessonId}`; // 논술형 수업 필기 (기기에 저장)
+
 export default function LessonPractice() {
   const { id } = useParams();
   const [lesson, setLesson] = useState(undefined); // undefined = 로딩중, null = 없음
@@ -183,7 +185,13 @@ export default function LessonPractice() {
 
   function answerDraft(load) {
     if (load) applyDraft(pendingDraft);
-    else clearLessonDraft(lesson.id);
+    else {
+      // 처음부터: 임시저장한 답과 이 수업의 필기를 모두 지움
+      clearLessonDraft(lesson.id);
+      try {
+        localStorage.removeItem(lessonNotesKey(lesson.id));
+      } catch {}
+    }
     setPendingDraft(null);
     setDraftReady(true);
   }
@@ -637,7 +645,7 @@ export default function LessonPractice() {
             시작하기
           </button>
         </div>
-        {pendingDraft && <DraftRestoreDialog draft={pendingDraft} onAnswer={answerDraft} />}
+        {pendingDraft && <DraftRestoreDialog draft={pendingDraft} withNotes={isEssay} onAnswer={answerDraft} />}
       </div>
     );
   }
@@ -876,7 +884,7 @@ export default function LessonPractice() {
           </div>
         )}
       </div>
-      {showNotes && <LessonNotes storageKey={`lessonnotes:v1:${lesson.id}`} />}
+      {showNotes && <LessonNotes storageKey={lessonNotesKey(lesson.id)} />}
     </div>
   );
 }

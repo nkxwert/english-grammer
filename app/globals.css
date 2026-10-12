@@ -1560,8 +1560,15 @@ th {
   font-weight: 500;
 }
 
-.dlg-info {
+.dlg-note {
   margin: 0 0 20px;
+  font-size: 13px;
+  color: var(--muted);
+  word-break: keep-all;
+}
+
+.dlg-info {
+  margin: 0 0 12px;
   padding: 10px 14px;
   list-style: none;
   border-radius: 10px;
