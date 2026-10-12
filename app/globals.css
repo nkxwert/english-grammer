@@ -1172,7 +1172,9 @@ th {
   transform: translateX(18px);
 }
 
-/* ---- 논술형 수업 필기 ---- */
+/* ---- 논술형 수업 필기 ----
+   펜 버튼·필기 막대의 아래 여백은 "기본 여백"과 "화면 아래 안전 영역" 중 큰 쪽만 씀.
+   (둘을 더하면 크롬에서 스크롤해 주소창이 숨을 때 안전 영역이 생기며 막대가 위로 떠오름) */
 .page.has-notes {
   padding-bottom: 160px;
 }
@@ -1207,8 +1209,8 @@ th {
 
 .ln-fab {
   position: fixed;
-  right: calc(16px + env(safe-area-inset-right));
-  bottom: calc(16px + env(safe-area-inset-bottom));
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
   z-index: 60;
   width: 52px;
   height: 52px;
@@ -1238,7 +1240,7 @@ th {
 .ln-bar {
   position: fixed;
   left: 50%;
-  bottom: calc(14px + env(safe-area-inset-bottom));
+  bottom: max(14px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 60;
   display: flex;
@@ -1249,11 +1251,13 @@ th {
   background: rgba(255, 255, 255, 0.96);
   border-radius: 36px;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 8px 28px rgba(0, 0, 0, 0.14);
-  animation: ln-up 0.22s ease-out;
+  transform-origin: 100% 100%;
+  animation: ln-up 0.34s cubic-bezier(0.2, 0.9, 0.3, 1.12);
 }
 
+/* 열 때: 펜 버튼 쪽(오른쪽 아래)에서 커지며 올라오고, 펜들이 차례로 쏙 올라옴 / 닫을 때: 반대로 */
 @keyframes ln-up {
-  from { opacity: 0; transform: translate(-50%, 16px); }
+  from { opacity: 0; transform: translate(-50%, 24px) scale(0.86); }
 }
 
 .ln-bar.closing {
@@ -1262,21 +1266,59 @@ th {
 }
 
 @keyframes ln-down {
-  to { opacity: 0; transform: translate(-50%, 16px); }
+  to { opacity: 0; transform: translate(-50%, 24px) scale(0.86); }
 }
 
 @keyframes ln-up-m {
-  from { opacity: 0; transform: translateY(16px); }
+  from { opacity: 0; transform: translateY(24px) scale(0.9); }
 }
 
 @keyframes ln-down-m {
-  to { opacity: 0; transform: translateY(16px); }
+  to { opacity: 0; transform: translateY(24px) scale(0.9); }
+}
+
+.ln-bar:not(.closing) .ln-tool {
+  animation: ln-tool-in 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.15) backwards;
+}
+
+.ln-bar:not(.closing) .ln-tool:nth-child(1) { animation-delay: 0.08s; }
+.ln-bar:not(.closing) .ln-tool:nth-child(2) { animation-delay: 0.13s; }
+.ln-bar:not(.closing) .ln-tool:nth-child(3) { animation-delay: 0.18s; }
+
+@keyframes ln-tool-in {
+  from { transform: translateY(72px); }
+}
+
+.ln-bar:not(.closing) .ln-colors,
+.ln-bar:not(.closing) .ln-group,
+.ln-bar:not(.closing) > .ln-round {
+  animation: ln-fade-in 0.3s ease-out 0.1s backwards;
+}
+
+@keyframes ln-fade-in {
+  from { opacity: 0; transform: scale(0.8); }
+}
+
+/* 굵기·색·더 보기 창: 살짝 커지며 나타남 */
+.ln-pop {
+  transform-origin: 50% 100%;
+  animation: ln-pop-in 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+
+@keyframes ln-pop-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.95); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ln-bar,
-  .ln-bar.closing {
-    animation-duration: 0.01s;
+  .ln-bar.closing,
+  .ln-bar .ln-tool,
+  .ln-bar .ln-colors,
+  .ln-bar .ln-group,
+  .ln-bar > .ln-round,
+  .ln-pop {
+    animation-duration: 0.01s !important;
+    animation-delay: 0s !important;
   }
 }
 
@@ -1367,7 +1409,7 @@ th {
 .ln-pop-dock {
   position: fixed;
   left: 50%;
-  bottom: calc(96px + env(safe-area-inset-bottom));
+  bottom: calc(82px + max(14px, env(safe-area-inset-bottom)));
   transform: translateX(-50%);
   z-index: 61;
 }
@@ -1472,47 +1514,93 @@ th {
   --wbx-border: #e9ecef;
 }
 
-/* 임시저장 불러옴 알림 */
-.draft-banner {
+/* 임시저장 불러오기 팝업: 화면 가운데, 뒤는 어둡게 */
+.dlg-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin: 0 0 16px;
-  padding: 10px 12px 10px 16px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(20, 24, 30, 0.45);
+  animation: dlg-fade 0.2s ease-out;
+}
+
+.dlg-backdrop.leaving {
+  animation: dlg-fade-out 0.18s ease-in forwards;
+}
+
+.dlg {
+  width: 100%;
+  max-width: 380px;
+  padding: 24px 24px 20px;
   background: var(--paper-raised);
-  font-size: 14px;
-  animation: fade-in 0.25s ease-out;
+  border-radius: 16px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.2);
+  animation: dlg-pop 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.15);
 }
 
-.draft-banner-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.dlg-backdrop.leaving .dlg {
+  animation: dlg-pop-out 0.18s ease-in forwards;
 }
 
-.draft-banner .btn {
-  padding: 6px 12px;
-  font-size: 13px;
-}
-
-.draft-banner-close {
-  width: 32px;
-  height: 32px;
-  border: none;
-  border-radius: 8px;
-  background: none;
+.dlg-title {
+  margin: 0 0 8px;
   font-size: 20px;
-  line-height: 1;
-  color: var(--muted);
-  cursor: pointer;
 }
 
-.draft-banner-close:hover {
-  background: var(--line);
+.dlg-text {
+  margin: 0 0 12px;
+  font-size: 15px;
+  word-break: keep-all;
+}
+
+.dlg-text b {
+  font-weight: 500;
+}
+
+.dlg-note {
+  margin: 0 0 20px;
+  font-size: 13px;
+  color: var(--muted);
+  word-break: keep-all;
+}
+
+.dlg-info {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  list-style: none;
+  border-radius: 10px;
+  background: var(--paper);
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.dlg-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@keyframes dlg-fade {
+  from { opacity: 0; }
+}
+
+@keyframes dlg-fade-out {
+  to { opacity: 0; }
+}
+
+@keyframes dlg-pop {
+  from { opacity: 0; transform: translateY(12px) scale(0.94); }
+}
+
+@keyframes dlg-pop-out {
+  to { opacity: 0; transform: scale(0.96); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dlg-backdrop, .dlg, .dlg-backdrop.leaving, .dlg-backdrop.leaving .dlg { animation-duration: 0.01s; }
 }
 
 /* 좁은 화면: 오른쪽 펜 버튼과 겹치지 않게 왼쪽에 붙이고, 넘치면 옆으로 밀어 보기 */
@@ -1524,7 +1612,7 @@ th {
     gap: 8px;
     padding: 0 10px 0 8px;
     overflow-x: auto;
-    animation: ln-up-m 0.22s ease-out;
+    animation: ln-up-m 0.34s cubic-bezier(0.2, 0.9, 0.3, 1.12);
   }
 
   .ln-bar.closing {

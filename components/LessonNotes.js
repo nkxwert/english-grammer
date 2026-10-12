@@ -170,8 +170,8 @@ export default function LessonNotes({ storageKey }) {
   const liveRef = useRef(null); // 지금 그리는 획 { id, anchor, stroke, start } 또는 지우개 { id, before }
   const presentRef = useRef(hist.present);
   presentRef.current = hist.present;
-  const settingsRef = useRef({ tool, colors, sizes, penMode });
-  settingsRef.current = { tool, colors, sizes, penMode };
+  const settingsRef = useRef({ tool, colors, sizes, penMode, popover });
+  settingsRef.current = { tool, colors, sizes, penMode, popover };
   const dirtyRef = useRef(new Set()); // 다시 그릴 카드
   const rafRef = useRef(0);
   const uiRef = useRef(null);
@@ -458,8 +458,12 @@ export default function LessonNotes({ storageKey }) {
 
     const onDown = (e) => {
       if (isUi(e.target)) return;
+      // 굵기·색·더 보기 창이 열려 있으면 바깥을 누른 건 창 닫기만 (점이 찍히지 않게)
+      const closingPopover = !!settingsRef.current.popover && !liveRef.current && touches.size === 0;
+      if (closingPopover) setPopover(null);
       if (e.pointerType === "touch") {
         if (settingsRef.current.penMode || isFormControl(e.target)) return; // 펜 모드: 손가락은 평소대로
+        if (closingPopover) return;
         touches.set(e.pointerId, e.clientY);
         if (touches.size >= 2) {
           // 두 번째 손가락: 막 시작한 획은 취소하고 두 손가락 화면 이동으로
@@ -477,7 +481,7 @@ export default function LessonNotes({ storageKey }) {
         if (!settingsRef.current.penMode) setPen(true); // 애플펜슬을 쓰면 펜 모드로
       }
       e.preventDefault();
-      setPopover(null);
+      if (closingPopover) return;
       if (liveRef.current) finishStroke(true);
       startStroke(e);
     };

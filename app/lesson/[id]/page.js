@@ -7,6 +7,7 @@ import { addDoc, collection, doc, getDoc, serverTimestamp } from "firebase/fires
 import { db } from "@/lib/firebase";
 import { readWithRecovery } from "@/lib/firestoreRead";
 import GradingGauge from "@/components/GradingGauge";
+import DraftRestoreDialog from "@/components/DraftRestoreDialog";
 import LessonNotes from "@/components/LessonNotes";
 import { loadSitePrefs } from "@/lib/sitePrefs";
 import LoadingDots from "@/components/LoadingDots";
@@ -20,7 +21,7 @@ import ConditionEssayQuestionPlay from "@/components/ConditionEssayQuestionPlay"
 import { normalizeLesson } from "@/lib/normalizeLesson";
 import { withTimeout } from "@/lib/withTimeout";
 import { copyText } from "@/lib/copyText";
-import { clearLessonDraft, draftHasWork, loadLessonDraft, pruneLessonDrafts, saveLessonDraft } from "@/lib/lessonDraft";
+import { clearLessonDraft, draftHasWork, draftSummary, formatSavedAt, loadLessonDraft, pruneLessonDrafts, saveLessonDraft } from "@/lib/lessonDraft";
 
 // 채점 결과가 "정상적으로" 나왔는지 (오류 결과는 아직 안 푼 것으로 취급해서 다시 채점 가능)
 function isOk(r) {
@@ -103,6 +104,8 @@ function summaryInstruction(q) {
   return "다음 글과 요약문을 읽고 <조건>에 맞추어 작성하시오.";
 }
 
+const lessonNotesKey = (lessonId) => `lessonnotes:v1:${lessonId}`; // 논술형 수업 필기 (기기에 저장)
+
 export default function LessonPractice() {
   const { id } = useParams();
   const [lesson, setLesson] = useState(undefined); // undefined = 로딩중, null = 없음
@@ -119,8 +122,8 @@ export default function LessonPractice() {
   const [gradingNow, setGradingNow] = useState([]); // 지금 채점 중인 문제 [{ order, label }]
   const [jobStatus, setJobStatus] = useState([]); // 채점할 문제마다 "wait" | "run" | "ok" | "err" (게이지 칸 색)
   const [copiedId, setCopiedId] = useState(null);
-  const [draftReady, setDraftReady] = useState(false); // 임시저장을 불러온 뒤에만 저장 시작
-  const [draftRestored, setDraftRestored] = useState(false); // "이전에 쓰던 답을 불러왔어요" 알림
+  const [draftReady, setDraftReady] = useState(false); // 임시저장을 불러올지 정한 뒤에만 저장 시작
+  const [pendingDraft, setPendingDraft] = useState(null); // 불러올지 물어보는 중인 임시저장
 
   useEffect(() => {
     if (!id) return;
@@ -128,22 +131,17 @@ export default function LessonPractice() {
       try {
         const snap = await readWithRecovery(() => getDoc(doc(db, "lessons", id)));
         const loaded = snap.exists() ? normalizeLesson(snap.id, snap.data()) : null;
-        // 잘못 나갔다 들어와도 쓰던 답이 남도록 이 기기에 임시저장해 둔 것을 함께 불러옴
-        // (수업과 같은 순간에 넣어야 이름 입력 화면이 잠깐 보였다 사라지지 않음)
+        // 잘못 나갔다 들어와도 쓰던 답이 남도록 이 기기에 임시저장해 둔 게 있으면 불러올지 물어봄
         const d = loaded ? loadLessonDraft(loaded.id) : null;
-        if (d) {
-          setStudentName(d.studentName);
-          setStudentNumber(d.studentNumber);
-          setNameConfirmed(d.nameConfirmed && !!d.studentName.trim() && !!d.studentNumber.trim());
-          setAnswers(d.answers);
-          setResults(d.results);
-          setDraftRestored(draftHasWork(d));
-        }
         setLesson(loaded);
-        if (loaded) {
-          setDraftReady(true);
-          pruneLessonDrafts();
+        if (!loaded) return;
+        pruneLessonDrafts();
+        if (d && draftHasWork(d)) {
+          setPendingDraft(d);
+          return;
         }
+        if (d) applyDraft(d); // 이름만 적어 둔 경우는 묻지 않고 그대로
+        setDraftReady(true);
       } catch (err) {
         console.error(err);
         setLoadError("수업을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");
@@ -177,13 +175,33 @@ export default function LessonPractice() {
     };
   }, []);
 
+  function applyDraft(d) {
+    setStudentName(d.studentName);
+    setStudentNumber(d.studentNumber);
+    setNameConfirmed(d.nameConfirmed && !!d.studentName.trim() && !!d.studentNumber.trim());
+    setAnswers(d.answers);
+    setResults(d.results);
+  }
+
+  function answerDraft(load) {
+    if (load) applyDraft(pendingDraft);
+    else {
+      // 처음부터: 임시저장한 답과 이 수업의 필기를 모두 지움
+      clearLessonDraft(lesson.id);
+      try {
+        localStorage.removeItem(lessonNotesKey(lesson.id));
+      } catch {}
+    }
+    setPendingDraft(null);
+    setDraftReady(true);
+  }
+
   function startOver() {
     if (grading) return;
     setAnswers({});
     setResults({});
     setCompletedCount(0);
     setTotalCount(0);
-    setDraftRestored(false);
     if (lesson) clearLessonDraft(lesson.id);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -627,6 +645,7 @@ export default function LessonPractice() {
             시작하기
           </button>
         </div>
+        {pendingDraft && <DraftRestoreDialog draft={pendingDraft} withNotes={isEssay} onAnswer={answerDraft} />}
       </div>
     );
   }
@@ -641,16 +660,6 @@ export default function LessonPractice() {
         <div className="brand">영작 연습장</div>
         <div className="muted">{studentName} · {studentNumber}</div>
       </div>
-
-      {draftRestored && (
-        <div className="draft-banner" role="status">
-          <span>이전에 쓰던 답을 불러왔어요.</span>
-          <span className="draft-banner-actions">
-            <button type="button" className="btn btn-outline" disabled={grading} onClick={startOver}>처음부터</button>
-            <button type="button" className="draft-banner-close" aria-label="알림 닫기" onClick={() => setDraftRestored(false)}>×</button>
-          </span>
-        </div>
-      )}
 
       <h1>{lesson.title}</h1>
 
@@ -875,7 +884,7 @@ export default function LessonPractice() {
           </div>
         )}
       </div>
-      {showNotes && <LessonNotes storageKey={`lessonnotes:v1:${lesson.id}`} />}
+      {showNotes && <LessonNotes storageKey={lessonNotesKey(lesson.id)} />}
     </div>
   );
 }
