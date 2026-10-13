@@ -172,9 +172,16 @@ export default function LessonPractice() {
       if (p) saveLessonDraft(p.lessonId, p.data);
       draftRef.current = null;
     };
+    // 아이패드 등에서 뒤로 가기·앱 전환 뒤 보던 화면을 메모리에서 그대로 꺼내 보여 주면
+    // 페이지가 새로 열리지 않아 "이어서 풀까요?"가 안 뜸 → 그럴 땐 새로 열어 다시 물어봄
+    const onShow = (e) => {
+      if (e.persisted) window.location.reload();
+    };
     window.addEventListener("pagehide", flush);
+    window.addEventListener("pageshow", onShow);
     return () => {
       window.removeEventListener("pagehide", flush);
+      window.removeEventListener("pageshow", onShow);
       flush();
     };
   }, []);

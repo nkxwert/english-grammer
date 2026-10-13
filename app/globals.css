@@ -1523,7 +1523,7 @@ th {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(20, 24, 30, 0.45);
+  background: rgba(16, 19, 24, 0.72);
   animation: dlg-fade 0.2s ease-out;
 }
 
@@ -1532,6 +1532,7 @@ th {
 }
 
 .dlg {
+  position: relative;
   width: 100%;
   max-width: 380px;
   padding: 24px 24px 20px;
