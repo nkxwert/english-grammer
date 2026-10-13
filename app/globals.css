@@ -1523,26 +1523,8 @@ th {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  overflow: hidden;
   background: rgba(16, 19, 24, 0.72);
   animation: dlg-fade 0.2s ease-out;
-}
-
-/* 뒷배경: 흰 선으로 그린 경고 표시가 사선(왼쪽 위 → 오른쪽 아래)으로 천천히 흘러감.
-   무늬 한 장을 통째로 옮겨서(transform) 아이패드에서도 가볍게 */
-.dlg-backdrop::before {
-  content: "";
-  position: absolute;
-  inset: -140px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22140%22 height=%22140%22 viewBox=%220 0 140 140%22%3E%3Cg fill=%22none%22 stroke=%22%23fff%22 stroke-opacity=%220.16%22 stroke-width=%223%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cg transform=%22translate%288 10%29%22%3E%3Cpath d=%22M27 4 50 44H4Z%22/%3E%3Cpath d=%22M27 18v12%22/%3E%3Ccircle cx=%2227%22 cy=%2237%22 r=%220.6%22/%3E%3C/g%3E%3Cg transform=%22translate%2878 80%29%22%3E%3Cpath d=%22M27 4 50 44H4Z%22/%3E%3Cpath d=%22M27 18v12%22/%3E%3Ccircle cx=%2227%22 cy=%2237%22 r=%220.6%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
-  background-size: 140px 140px;
-  animation: dlg-flow 20s linear infinite;
-  will-change: transform;
-  pointer-events: none;
-}
-
-@keyframes dlg-flow {
-  to { transform: translate(140px, 140px); }
 }
 
 .dlg-backdrop.leaving {
@@ -1620,7 +1602,6 @@ th {
 
 @media (prefers-reduced-motion: reduce) {
   .dlg-backdrop, .dlg, .dlg-backdrop.leaving, .dlg-backdrop.leaving .dlg { animation-duration: 0.01s; }
-  .dlg-backdrop::before { animation: none; }
 }
 
 /* 좁은 화면: 오른쪽 펜 버튼과 겹치지 않게 왼쪽에 붙이고, 넘치면 옆으로 밀어 보기 */
