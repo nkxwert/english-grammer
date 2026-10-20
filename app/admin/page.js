@@ -20,6 +20,7 @@ import { useDragReorder } from "@/lib/useDragReorder";
 import { sortLessons } from "@/lib/sortByOrder";
 import AdminTopbar from "@/components/AdminTopbar";
 import LoadingDots from "@/components/LoadingDots";
+import { EXAM_TERMS, defaultExamTab, examLabel, examOf } from "@/lib/examTerm";
 
 function questionCount(l) {
   if (l.category === "essay") {
@@ -43,6 +44,7 @@ export default function AdminDashboard() {
   const [loadingLessons, setLoadingLessons] = useState(true);
   const [lessonsError, setLessonsError] = useState("");
   const [lessonTab, setLessonTab] = useState("general");
+  const [examTab, setExamTab] = useState(null); // null = 불러온 수업을 보고 정함
 
   const adminUid = user ? user.uid : null;
   useEffect(() => {
@@ -87,6 +89,16 @@ export default function AdminDashboard() {
     }
   }
 
+  // 수업을 다른 시험 탭으로 옮기기
+  async function handleMoveExam(lessonId, to) {
+    try {
+      await updateDoc(doc(db, "lessons", lessonId), { exam: to });
+      setLessons((prev) => prev.map((l) => (l.id === lessonId ? { ...l, exam: to } : l)));
+    } catch (err) {
+      alert("변경 중 오류가 발생했습니다: " + err.message);
+    }
+  }
+
   async function handleToggleHidden(lessonId, currentlyHidden) {
     try {
       await updateDoc(doc(db, "lessons", lessonId), { hidden: !currentlyHidden });
@@ -125,7 +137,11 @@ export default function AdminDashboard() {
     );
   }
 
-  const displayLessons = lessons.filter((l) => (l.category || "general") === lessonTab);
+  const currentExam = examTab || defaultExamTab(lessons);
+  const otherExam = currentExam === "final" ? "midterm" : "final";
+  const displayLessons = lessons.filter(
+    (l) => examOf(l) === currentExam && (l.category || "general") === lessonTab
+  );
   const displayIds = displayLessons.map((l) => l.id);
 
   return (
@@ -142,6 +158,20 @@ export default function AdminDashboard() {
             </button>
           </div>
         )}
+        <div className="seg" role="tablist" aria-label="시험">
+          {EXAM_TERMS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={currentExam === t.key}
+              className={currentExam === t.key ? "active" : ""}
+              onClick={() => setExamTab(t.key)}
+            >
+              {t.label} <span className="seg-count">{lessons.filter((l) => examOf(l) === t.key).length}</span>
+            </button>
+          ))}
+        </div>
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
           <button
             type="button"
@@ -161,7 +191,7 @@ export default function AdminDashboard() {
         {loadingLessons ? (
           <LoadingDots />
         ) : displayLessons.length === 0 ? (
-          <p className="muted fade-in">이 카테고리에는 아직 만든 수업이 없습니다.</p>
+          <p className="muted fade-in">{examLabel(currentExam)}의 이 카테고리에는 아직 만든 수업이 없습니다.</p>
         ) : (
           <div className="card fade-in">
             {displayLessons.map((l) => {
@@ -193,6 +223,13 @@ export default function AdminDashboard() {
                     <Link href={`/admin/lessons/${l.id}/edit`} className="btn btn-outline">
                       수정
                     </Link>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => handleMoveExam(l.id, otherExam)}
+                    >
+                      {examLabel(otherExam)}로 옮기기
+                    </button>
                     <button
                       type="button"
                       className="btn btn-outline"

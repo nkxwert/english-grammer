@@ -13,6 +13,7 @@ import SummaryQuestionEditor, {
 } from "@/components/SummaryQuestionEditor";
 import FindWordQuestionEditor from "@/components/FindWordQuestionEditor";
 import ConditionEssayQuestionEditor from "@/components/ConditionEssayQuestionEditor";
+import { DEFAULT_NEW_EXAM, EXAM_TERMS } from "@/lib/examTerm";
 
 // AI 응답은 형태가 살짝 어긋나서 오는 경우가 있어서(필드 누락, 배열이어야 할
 // 자리에 문자열/객체가 오는 등), undefined만 걸러주는 "|| []" 정도로는 부족했습니다.
@@ -180,6 +181,7 @@ function applyAiFindWordBlank(passage, targetWord) {
 // 처리하고, 이 컴포넌트는 입력값 관리 + 검증 + AI 자동 생성만 담당합니다.
 export default function LessonForm({
   initialCategory = "general",
+  initialExam = DEFAULT_NEW_EXAM,
   initialTitle = "",
   initialBodyText = "",
   initialPoints = null,
@@ -197,6 +199,7 @@ export default function LessonForm({
   saveLabel = "저장",
 }) {
   const [category, setCategory] = useState(initialCategory);
+  const [exam, setExam] = useState(initialExam);
   const [title, setTitle] = useState(initialTitle || "");
   const [bodyText, setBodyText] = useState(initialBodyText || "");
   const [formError, setFormError] = useState("");
@@ -741,6 +744,7 @@ export default function LessonForm({
         bodyText: "",
         essayPassages: essayPassages.map((p) => p.trim()).filter(Boolean),
         category: "essay",
+        exam,
         grammarPoints: [],
         blankQuestions: [],
         orderQuestions: [],
@@ -801,6 +805,7 @@ export default function LessonForm({
       title: title.trim(),
       bodyText: bodyText.trim(),
       category: "general",
+      exam,
       grammarPoints: cleanPoints,
       blankQuestions: cleanBlankQuestions,
       orderQuestions: cleanOrderQuestions,
@@ -820,6 +825,17 @@ export default function LessonForm({
         <select id="category" value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="general">일반 (문법 연습)</option>
           <option value="essay">학교 논술형 ver</option>
+        </select>
+      </div>
+
+      <div className="field">
+        <label htmlFor="exam">시험</label>
+        <select id="exam" value={exam} onChange={(e) => setExam(e.target.value)}>
+          {EXAM_TERMS.map((t) => (
+            <option key={t.key} value={t.key}>
+              {t.label}
+            </option>
+          ))}
         </select>
       </div>
 

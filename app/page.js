@@ -9,6 +9,7 @@ import { sortLessons } from "@/lib/sortByOrder";
 import LoadingDots from "@/components/LoadingDots";
 import SiteSettings from "@/components/SiteSettings";
 import { withTimeout } from "@/lib/withTimeout";
+import { EXAM_TERMS, defaultExamTab, examOf } from "@/lib/examTerm";
 
 function questionCount(l) {
   if (l.category === "essay") {
@@ -54,6 +55,7 @@ function LessonList({ lessons }) {
 export default function Home() {
   const [lessons, setLessons] = useState(undefined); // undefined = 로딩 중
   const [activeTab, setActiveTab] = useState("general");
+  const [examTab, setExamTab] = useState(null); // null = 불러온 수업을 보고 정함
   const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
@@ -78,8 +80,10 @@ export default function Home() {
     return <LoadingDots full label="수업 목록을 불러오는 중" />;
   }
 
-  const generalLessons = lessons.filter((l) => (l.category || "general") === "general");
-  const essayLessons = lessons.filter((l) => l.category === "essay");
+  const currentExam = examTab || defaultExamTab(lessons);
+  const examLessons = lessons.filter((l) => examOf(l) === currentExam);
+  const generalLessons = examLessons.filter((l) => (l.category || "general") === "general");
+  const essayLessons = examLessons.filter((l) => l.category === "essay");
   const visibleLessons = activeTab === "essay" ? essayLessons : generalLessons;
 
   return (
@@ -99,6 +103,21 @@ export default function Home() {
         <Link href="/analyze" className="btn btn-outline" style={{ display: "inline-block", marginTop: 8, textDecoration: "none" }}>
           🖊 지문 분석하기
         </Link>
+      </div>
+
+      <div className="seg" role="tablist" aria-label="시험">
+        {EXAM_TERMS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={currentExam === t.key}
+            className={currentExam === t.key ? "active" : ""}
+            onClick={() => setExamTab(t.key)}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
       <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
