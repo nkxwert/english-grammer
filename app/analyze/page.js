@@ -8,11 +8,13 @@ import { readWithRecovery } from "@/lib/firestoreRead";
 import { sortPassages } from "@/lib/sortByOrder";
 import { hasBoard, whiteboardKey } from "@/lib/whiteboardStorage";
 import { PassagePickSkeleton } from "@/components/Skeleton";
+import { EXAM_TERMS, defaultExamTab, examOf } from "@/lib/examTerm";
 
 // 학생이 화이트보드로 분석할 지문을 고르는 화면 (관리자 "지문 즐겨찾기"의 모든 지문)
 export default function AnalyzeList() {
   const [items, setItems] = useState(undefined); // undefined = 로딩 중
   const [loadError, setLoadError] = useState("");
+  const [examTab, setExamTab] = useState(null); // null = 불러온 지문을 보고 정함
 
   useEffect(() => {
     (async () => {
@@ -25,6 +27,7 @@ export default function AnalyzeList() {
           .map((p) => ({
             id: p.id,
             title: p.title || "제목 없는 지문",
+            exam: examOf(p),
             preview: String(p.content).trim().slice(0, 160),
             hasNotes: hasBoard(whiteboardKey(p.id)),
           }));
@@ -36,6 +39,9 @@ export default function AnalyzeList() {
       }
     })();
   }, []);
+
+  const currentExam = examTab || defaultExamTab(items || []);
+  const shown = (items || []).filter((it) => it.exam === currentExam);
 
   return (
     <div className="page">
@@ -54,16 +60,31 @@ export default function AnalyzeList() {
         </p>
       </div>
 
+      <div className="seg" role="tablist" aria-label="시험">
+        {EXAM_TERMS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={currentExam === t.key}
+            className={currentExam === t.key ? "active" : ""}
+            onClick={() => setExamTab(t.key)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
       <div className="section">
         {items === undefined ? (
           <PassagePickSkeleton />
         ) : loadError ? (
           <p className="error-text fade-in">{loadError}</p>
-        ) : items.length === 0 ? (
+        ) : shown.length === 0 ? (
           <p className="muted fade-in">아직 분석할 수 있는 지문이 없습니다.</p>
         ) : (
           <div className="card fade-in">
-            {items.map((it) => (
+            {shown.map((it) => (
               <Link key={it.id} href={`/analyze/${it.id}`} className="passage-pick-item">
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 500 }}>

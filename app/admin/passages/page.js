@@ -21,6 +21,7 @@ import { sortPassages, topOrder } from "@/lib/sortByOrder";
 import AdminTopbar from "@/components/AdminTopbar";
 import { withTimeout } from "@/lib/withTimeout";
 import { PassageCardSkeleton } from "@/components/Skeleton";
+import { DEFAULT_NEW_EXAM, EXAM_TERMS, defaultExamTab, examLabel, examOf } from "@/lib/examTerm";
 
 export default function PassageLibrary() {
   const user = useAdminAuth();
@@ -30,11 +31,14 @@ export default function PassageLibrary() {
 
   const [newTitle, setNewTitle] = useState("");
   const [newContent, setNewContent] = useState("");
+  const [newExam, setNewExam] = useState(DEFAULT_NEW_EXAM);
+  const [examTab, setExamTab] = useState(null); // null = 불러온 지문을 보고 정함
   const [saving, setSaving] = useState(false);
 
   const [editingId, setEditingId] = useState(null);
   const [editTitle, setEditTitle] = useState("");
   const [editContent, setEditContent] = useState("");
+  const [editExam, setEditExam] = useState(DEFAULT_NEW_EXAM);
 
   const uid = user ? user.uid : null;
   useEffect(() => {
@@ -63,11 +67,13 @@ export default function PassageLibrary() {
       await addDoc(collection(db, "passages"), {
         title: newTitle.trim(),
         content: newContent.trim(),
+        exam: newExam,
         order: topOrder(),
         createdAt: serverTimestamp(),
       });
       setNewTitle("");
       setNewContent("");
+      setExamTab(newExam); // 방금 넣은 지문이 보이는 탭으로
       load();
     } catch (err) {
       alert("저장 중 오류가 발생했습니다: " + err.message);
@@ -80,6 +86,7 @@ export default function PassageLibrary() {
     setEditingId(p.id);
     setEditTitle(p.title || "");
     setEditContent(p.content || "");
+    setEditExam(examOf(p));
   }
 
   async function handleUpdate(id) {
@@ -88,6 +95,7 @@ export default function PassageLibrary() {
       await updateDoc(doc(db, "passages", id), {
         title: editTitle.trim(),
         content: editContent.trim(),
+        exam: editExam,
       });
       setEditingId(null);
       load();
@@ -106,6 +114,16 @@ export default function PassageLibrary() {
     }
   }
 
+  // 지문을 다른 시험 탭으로 옮기기
+  async function handleMoveExam(id, to) {
+    try {
+      await updateDoc(doc(db, "passages", id), { exam: to });
+      setPassages((prev) => prev.map((p) => (p.id === id ? { ...p, exam: to } : p)));
+    } catch (err) {
+      alert("변경 중 오류가 발생했습니다: " + err.message);
+    }
+  }
+
   async function handleReorder(newIds) {
     const orderMap = Object.fromEntries(newIds.map((id, i) => [id, i]));
     const changedIds = newIds.filter((id) => passages.find((p) => p.id === id)?.order !== orderMap[id]);
@@ -121,7 +139,10 @@ export default function PassageLibrary() {
   }
 
   const { itemRef, handleProps, itemStyle } = useDragReorder(handleReorder);
-  const passageIds = passages.map((p) => p.id);
+  const currentExam = examTab || defaultExamTab(passages);
+  const otherExam = currentExam === "final" ? "midterm" : "final";
+  const shown = passages.filter((p) => examOf(p) === currentExam);
+  const passageIds = shown.map((p) => p.id);
 
   if (user === undefined) {
     return (
@@ -165,6 +186,16 @@ export default function PassageLibrary() {
               placeholder="지문 전체를 붙여넣으세요."
             />
           </div>
+          <div className="field">
+            <label htmlFor="newPassageExam">시험</label>
+            <select id="newPassageExam" value={newExam} onChange={(e) => setNewExam(e.target.value)}>
+              {EXAM_TERMS.map((t) => (
+                <option key={t.key} value={t.key}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
           <button type="submit" className="btn btn-accent" disabled={saving}>
             {saving ? "저장 중..." : "저장"}
           </button>
@@ -172,17 +203,31 @@ export default function PassageLibrary() {
       </div>
 
       <div className="section">
-        <h3>저장된 지문 ({passages.length}개)</h3>
-        {passages.length > 1 && (
+        <h3>저장된 지문</h3>
+        <div className="seg" role="tablist" aria-label="시험">
+          {EXAM_TERMS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={currentExam === t.key}
+              className={currentExam === t.key ? "active" : ""}
+              onClick={() => setExamTab(t.key)}
+            >
+              {t.label} <span className="seg-count">{passages.filter((p) => examOf(p) === t.key).length}</span>
+            </button>
+          ))}
+        </div>
+        {shown.length > 1 && (
           <p className="muted" style={{ marginBottom: 12 }}>왼쪽 ≡를 잡고 끌면 순서를 바꿀 수 있어요. 이 순서대로 "즐겨찾기에서 가져오기" 목록에도 나와요.</p>
         )}
         {error && <p className="error-text">{error}</p>}
         {loading ? (
           <PassageCardSkeleton />
-        ) : passages.length === 0 ? (
-          <p className="muted fade-in">아직 저장된 지문이 없습니다.</p>
+        ) : shown.length === 0 ? (
+          <p className="muted fade-in">{examLabel(currentExam)}에 저장된 지문이 없습니다.</p>
         ) : (
-          passages.map((p) => (
+          shown.map((p) => (
             <div key={p.id} ref={itemRef(p.id)} className="card fade-in" style={itemStyle(p.id)}>
               {editingId === p.id ? (
                 <>
@@ -201,6 +246,16 @@ export default function PassageLibrary() {
                       onChange={(e) => setEditContent(e.target.value)}
                       rows={6}
                     />
+                  </div>
+                  <div className="field">
+                    <label>시험</label>
+                    <select value={editExam} onChange={(e) => setEditExam(e.target.value)}>
+                      {EXAM_TERMS.map((t) => (
+                        <option key={t.key} value={t.key}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div style={{ display: "flex", gap: 8 }}>
                     <button type="button" className="btn btn-accent" onClick={() => handleUpdate(p.id)}>
@@ -237,9 +292,12 @@ export default function PassageLibrary() {
                     {(p.content || "").slice(0, 120)}
                     {(p.content || "").length > 120 ? "..." : ""}
                   </p>
-                  <div style={{ display: "flex", gap: 8 }}>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <button type="button" className="btn btn-outline" onClick={() => startEdit(p)}>
                       수정
+                    </button>
+                    <button type="button" className="btn btn-outline" onClick={() => handleMoveExam(p.id, otherExam)}>
+                      {examLabel(otherExam)}로 옮기기
                     </button>
                     <button
                       type="button"
