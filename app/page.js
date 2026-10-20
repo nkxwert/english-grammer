@@ -62,6 +62,25 @@ function LessonList({ lessons, inProgress, emptyText }) {
   );
 }
 
+// (?)를 누르면 설명이 펼쳐짐
+function HelpNote({ children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="home-help">
+      <button
+        type="button"
+        className={`home-help-btn${open ? " active" : ""}`}
+        aria-label="도움말"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        ?
+      </button>
+      {open && <p className="home-help-text">{children}</p>}
+    </div>
+  );
+}
+
 function PassageList({ passages, error }) {
   if (error) return <p className="error-text">{error}</p>;
   if (passages.length === 0) return <p className="home-empty">아직 분석할 수 있는 지문이 없어요.</p>;
@@ -173,11 +192,9 @@ export default function Home() {
           {termLabel && <span className="hero-term">{termLabel} </span>}
           <span className="hero-exam">{examLabel(exam)}</span> 대비
         </h1>
-        <p className="muted">
-          {examCounts[exam] > 0
-            ? "아래에서 연습할 것을 골라 바로 시작하세요."
-            : `아직 ${examLabel(exam)} 자료가 없어요. 위에서 다른 시험을 골라 보세요.`}
-        </p>
+        {examCounts[exam] === 0 && (
+          <p className="muted">아직 {examLabel(exam)} 자료가 없어요. 위에서 다른 시험을 골라 보세요.</p>
+        )}
       </header>
 
       <div className="big-tabs" role="tablist" aria-label="연습 종류">
@@ -208,7 +225,7 @@ export default function Home() {
           <LessonList lessons={essay} inProgress={inProgress} emptyText={`${examLabel(exam)} 논술형 수업이 아직 없어요.`} />
         ) : (
           <>
-            <p className="muted home-note">지문을 고르면 화이트보드에 지문이 떠요. 필기는 이 기기에만 저장돼요.</p>
+            <HelpNote>지문을 고르면 화이트보드에 지문이 떠요. 필기는 이 기기에만 저장돼요.</HelpNote>
             <PassageList passages={examPassages} error={passageError} />
           </>
         )}
