@@ -1633,6 +1633,18 @@ th {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 
+/* 즐겨찾기에서 가져오기 목록 위의 작은 시험 탭 */
+.seg-sm {
+  display: flex;
+  margin: 6px;
+}
+
+.seg-sm button {
+  flex: 1;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
 .seg-count {
   margin-left: 2px;
   font-size: 13px;
