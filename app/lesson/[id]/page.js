@@ -19,6 +19,8 @@ import SummaryQuestionPlay from "@/components/SummaryQuestionPlay";
 import FindWordQuestionPlay from "@/components/FindWordQuestionPlay";
 import ConditionEssayQuestionPlay from "@/components/ConditionEssayQuestionPlay";
 import { normalizeLesson } from "@/lib/normalizeLesson";
+import { examLabel, examOf } from "@/lib/examTerm";
+import { useExamColor } from "@/lib/useExam";
 import { withTimeout } from "@/lib/withTimeout";
 import { copyText } from "@/lib/copyText";
 import { clearLessonDraft, draftHasWork, draftSummary, formatSavedAt, loadLessonDraft, pruneLessonDrafts, saveLessonDraft } from "@/lib/lessonDraft";
@@ -218,6 +220,7 @@ export default function LessonPractice() {
   }
 
   const isEssay = lesson?.category === "essay";
+  useExamColor(lesson ? examOf(lesson) : null); // 강조색을 이 수업의 시험 색으로
   // 논술형 수업 필기 도구 (홈 화면 "설정"에서 끌 수 있음)
   const [notesEnabled, setNotesEnabled] = useState(false);
   useEffect(() => {
@@ -628,6 +631,7 @@ export default function LessonPractice() {
         <div className="topbar">
           <div className="brand">영작 연습장</div>
         </div>
+        <div className="exam-badge">{examLabel(examOf(lesson))}</div>
         <h1>{lesson.title}</h1>
         <div className="card" style={{ maxWidth: 400 }}>
           <div className="field">
@@ -674,6 +678,7 @@ export default function LessonPractice() {
         <div className="muted">{studentName} · {studentNumber}</div>
       </div>
 
+      <div className="exam-badge">{examLabel(examOf(lesson))}</div>
       <h1>{lesson.title}</h1>
 
       {!isEssay && (

@@ -20,7 +20,8 @@ import { useDragReorder } from "@/lib/useDragReorder";
 import { sortLessons } from "@/lib/sortByOrder";
 import AdminTopbar from "@/components/AdminTopbar";
 import LoadingDots from "@/components/LoadingDots";
-import { EXAM_TERMS, defaultExamTab, examLabel, examOf } from "@/lib/examTerm";
+import { examLabel, examOf } from "@/lib/examTerm";
+import { useExam, useExamColor } from "@/lib/useExam";
 
 function questionCount(l) {
   if (l.category === "essay") {
@@ -44,7 +45,6 @@ export default function AdminDashboard() {
   const [loadingLessons, setLoadingLessons] = useState(true);
   const [lessonsError, setLessonsError] = useState("");
   const [lessonTab, setLessonTab] = useState("general");
-  const [examTab, setExamTab] = useState(null); // null = 불러온 수업을 보고 정함
 
   const adminUid = user ? user.uid : null;
   useEffect(() => {
@@ -128,6 +128,8 @@ export default function AdminDashboard() {
   }
 
   const { itemRef, handleProps, itemStyle } = useDragReorder(handleReorder);
+  const [exam, setExam] = useExam(loadingLessons ? null : lessons);
+  useExamColor(loadingLessons ? null : exam);
 
   if (user === undefined) {
     return (
@@ -137,7 +139,7 @@ export default function AdminDashboard() {
     );
   }
 
-  const currentExam = examTab || defaultExamTab(lessons);
+  const currentExam = exam;
   const otherExam = currentExam === "final" ? "midterm" : "final";
   const displayLessons = lessons.filter(
     (l) => examOf(l) === currentExam && (l.category || "general") === lessonTab
@@ -146,10 +148,19 @@ export default function AdminDashboard() {
 
   return (
     <div className="page">
-      <AdminTopbar />
+      <AdminTopbar
+        exam={currentExam}
+        onExamChange={setExam}
+        examCounts={{
+          final: lessons.filter((l) => examOf(l) === "final").length,
+          midterm: lessons.filter((l) => examOf(l) === "midterm").length,
+        }}
+      />
 
       <div className="section">
-        <h1>수업 목록</h1>
+        <h1>
+          <span className="hero-exam">{examLabel(currentExam)}</span> · 수업 목록
+        </h1>
         {lessonsError && (
           <div style={{ marginBottom: 12 }}>
             <p className="error-text">{lessonsError}</p>
@@ -158,20 +169,6 @@ export default function AdminDashboard() {
             </button>
           </div>
         )}
-        <div className="seg" role="tablist" aria-label="시험">
-          {EXAM_TERMS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={currentExam === t.key}
-              className={currentExam === t.key ? "active" : ""}
-              onClick={() => setExamTab(t.key)}
-            >
-              {t.label} <span className="seg-count">{lessons.filter((l) => examOf(l) === t.key).length}</span>
-            </button>
-          ))}
-        </div>
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
           <button
             type="button"

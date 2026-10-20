@@ -11,6 +11,8 @@ import { normalizeLesson } from "@/lib/normalizeLesson";
 import { lookupQuestion } from "@/lib/lookupQuestion";
 import { buildDateGroups, formatTime } from "@/lib/submissionHelpers";
 import LoadingDots from "@/components/LoadingDots";
+import { examLabel, examOf } from "@/lib/examTerm";
+import { useExam, useExamColor } from "@/lib/useExam";
 
 function toDateInputValue(d) {
   // <input type="date">가 기대하는 YYYY-MM-DD 형식으로 변환
@@ -38,6 +40,12 @@ export default function AllSubmissions() {
   // 제출 기록이 수천 건이 되면 한 번에 다 그리느라 화면이 굳어서, 100건씩 나눠 보여줍니다.
   const PAGE_SIZE = 100;
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [exam, setExam] = useExam(loading ? null : lessons);
+  useExamColor(loading ? null : exam);
+  // 시험을 바꾸면 다른 시험의 수업을 고른 필터는 풀어 줌
+  useEffect(() => {
+    setSelectedLessonIds(new Set());
+  }, [exam]);
 
   const uid = user ? user.uid : null;
   useEffect(() => {
@@ -71,7 +79,7 @@ export default function AllSubmissions() {
     }
   }
 
-  const lessonsInTab = lessons.filter((l) => (l.category || "general") === filterTab);
+  const lessonsInTab = lessons.filter((l) => examOf(l) === exam && (l.category || "general") === filterTab);
 
   function toggleLesson(id) {
     setSelectedLessonIds((prev) => {
@@ -91,6 +99,8 @@ export default function AllSubmissions() {
     const toMs = dateTo ? new Date(dateTo + "T23:59:59").getTime() : null;
 
     return submissions.filter((s) => {
+      // 지금 고른 시험의 수업 제출만 (지워진 수업의 제출은 중간고사로)
+      if (examOf(lessonMap[s.lessonId]) !== exam) return false;
       if (selectedLessonIds.size > 0 && !selectedLessonIds.has(s.lessonId)) return false;
 
       const ms = s.submittedAt?.toMillis?.();
@@ -105,11 +115,11 @@ export default function AllSubmissions() {
 
       return true;
     });
-  }, [submissions, selectedLessonIds, dateFrom, dateTo, search]);
+  }, [submissions, lessonMap, exam, selectedLessonIds, dateFrom, dateTo, search]);
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [selectedLessonIds, dateFrom, dateTo, search]);
+  }, [exam, selectedLessonIds, dateFrom, dateTo, search]);
 
   const dateGroups = useMemo(
     () => buildDateGroups(filteredSubmissions.slice(0, visibleCount)),
@@ -126,9 +136,11 @@ export default function AllSubmissions() {
 
   return (
     <div className="page">
-      <AdminTopbar />
+      <AdminTopbar exam={exam} onExamChange={setExam} />
 
-      <h1 style={{ marginBottom: 20 }}>제출 현황</h1>
+      <h1 style={{ marginBottom: 20 }}>
+        <span className="hero-exam">{examLabel(exam)}</span> · 제출 현황
+      </h1>
 
       {loadError && <p className="error-text">{loadError}</p>}
 

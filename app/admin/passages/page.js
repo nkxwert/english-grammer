@@ -21,7 +21,8 @@ import { sortPassages, topOrder } from "@/lib/sortByOrder";
 import AdminTopbar from "@/components/AdminTopbar";
 import { withTimeout } from "@/lib/withTimeout";
 import { PassageCardSkeleton } from "@/components/Skeleton";
-import { DEFAULT_NEW_EXAM, EXAM_TERMS, defaultExamTab, examLabel, examOf } from "@/lib/examTerm";
+import { DEFAULT_NEW_EXAM, EXAM_TERMS, examLabel, examOf } from "@/lib/examTerm";
+import { useExam, useExamColor } from "@/lib/useExam";
 
 export default function PassageLibrary() {
   const user = useAdminAuth();
@@ -32,7 +33,6 @@ export default function PassageLibrary() {
   const [newTitle, setNewTitle] = useState("");
   const [newContent, setNewContent] = useState("");
   const [newExam, setNewExam] = useState(DEFAULT_NEW_EXAM);
-  const [examTab, setExamTab] = useState(null); // null = 불러온 지문을 보고 정함
   const [saving, setSaving] = useState(false);
 
   const [editingId, setEditingId] = useState(null);
@@ -73,7 +73,7 @@ export default function PassageLibrary() {
       });
       setNewTitle("");
       setNewContent("");
-      setExamTab(newExam); // 방금 넣은 지문이 보이는 탭으로
+      setExam(newExam); // 방금 넣은 지문이 보이는 시험으로
       load();
     } catch (err) {
       alert("저장 중 오류가 발생했습니다: " + err.message);
@@ -139,7 +139,13 @@ export default function PassageLibrary() {
   }
 
   const { itemRef, handleProps, itemStyle } = useDragReorder(handleReorder);
-  const currentExam = examTab || defaultExamTab(passages);
+  const [exam, setExam] = useExam(loading ? null : passages);
+  useExamColor(loading ? null : exam);
+  // 새 지문의 기본 시험은 지금 보고 있는 시험
+  useEffect(() => {
+    if (!loading) setNewExam(exam);
+  }, [exam, loading]);
+  const currentExam = exam;
   const otherExam = currentExam === "final" ? "midterm" : "final";
   const shown = passages.filter((p) => examOf(p) === currentExam);
   const passageIds = shown.map((p) => p.id);
@@ -154,7 +160,14 @@ export default function PassageLibrary() {
 
   return (
     <div className="page">
-      <AdminTopbar />
+      <AdminTopbar
+        exam={currentExam}
+        onExamChange={setExam}
+        examCounts={{
+          final: passages.filter((p) => examOf(p) === "final").length,
+          midterm: passages.filter((p) => examOf(p) === "midterm").length,
+        }}
+      />
 
       <h1 style={{ marginBottom: 8 }}>지문 즐겨찾기</h1>
       <p className="muted" style={{ marginBottom: 24 }}>
@@ -203,21 +216,7 @@ export default function PassageLibrary() {
       </div>
 
       <div className="section">
-        <h3>저장된 지문</h3>
-        <div className="seg" role="tablist" aria-label="시험">
-          {EXAM_TERMS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={currentExam === t.key}
-              className={currentExam === t.key ? "active" : ""}
-              onClick={() => setExamTab(t.key)}
-            >
-              {t.label} <span className="seg-count">{passages.filter((p) => examOf(p) === t.key).length}</span>
-            </button>
-          ))}
-        </div>
+        <h3>저장된 {examLabel(currentExam)} 지문 ({shown.length}개)</h3>
         {shown.length > 1 && (
           <p className="muted" style={{ marginBottom: 12 }}>왼쪽 ≡를 잡고 끌면 순서를 바꿀 수 있어요. 이 순서대로 "즐겨찾기에서 가져오기" 목록에도 나와요.</p>
         )}

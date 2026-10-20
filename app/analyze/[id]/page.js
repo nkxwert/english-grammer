@@ -55,7 +55,7 @@ export default function AnalyzePassage() {
         <div className="topbar">
           <div className="brand">지문 분석하기</div>
           <div className="actions">
-            <Link href="/analyze">← 지문 목록</Link>
+            <Link href="/?tab=analyze">← 지문 목록</Link>
           </div>
         </div>
         <NotFoundDisplay reason={loadError || "이 지문을 찾을 수 없어요. 지문 목록에서 다시 골라 주세요."} />
@@ -65,7 +65,7 @@ export default function AnalyzePassage() {
 
   return (
     <>
-      <PassageWhiteboard storageKey={whiteboardKey(id)} title={passage.title} text={passage.text} backHref="/analyze" />
+      <PassageWhiteboard storageKey={whiteboardKey(id)} title={passage.title} text={passage.text} backHref="/?tab=analyze" />
       {!dotsGone && <LoadingDots full whiteboard infinite={infinite} leaving />}
     </>
   );

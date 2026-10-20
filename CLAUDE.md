@@ -22,6 +22,8 @@ Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니�
   - 문제 id는 저장 시 유지됨(예전 gp0 형식 + 새 UUID 혼재). 제출 기록과 연결되므로 바꾸지 말 것.
 - `submissions`: lessonId, studentName, studentNumber, questionType, grammarPointId(요약문/찾아쓰기는 "질문id:빈칸id"), questionLabel(제출 시점 문제 문구), studentAnswer, aiFeedback{score,isCorrect,explanation,suggestion}, submittedAt
 - `settings/ai`: provider, enableThinking, gradingMode(strict|lenient)
+- `settings/site`: termLabel(홈 제목 학기 이름, 기본 "2학기")
+- 기기 설정(localStorage `site:prefs`): notesEnabled, notesPenMode, exam(맨 위 시험 스위치)
 - `passages`: 지문 즐겨찾기 title, content, `exam`(수업과 같은 규칙, 없으면 중간고사), order, createdAt
 - 규칙: lessons 읽기 공개/쓰기 인증, submissions 생성 공개/나머지 인증, settings 읽기 공개/쓰기 인증, passages 인증만.
 
