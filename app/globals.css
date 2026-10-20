@@ -1604,6 +1604,42 @@ th {
   .dlg-backdrop, .dlg, .dlg-backdrop.leaving, .dlg-backdrop.leaving .dlg { animation-duration: 0.01s; }
 }
 
+/* 시험(기말고사/중간고사) 고르기: 한 줄로 붙은 세그먼트 버튼 */
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  margin-bottom: 12px;
+  padding: 3px;
+  border-radius: 10px;
+  background: #e6e8e1;
+}
+
+.seg button {
+  padding: 7px 18px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.seg button.active {
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-weight: 500;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.seg-count {
+  margin-left: 2px;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
 /* 좁은 화면: 오른쪽 펜 버튼과 겹치지 않게 왼쪽에 붙이고, 넘치면 옆으로 밀어 보기 */
 @media (max-width: 560px) {
   .ln-bar {

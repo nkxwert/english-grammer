@@ -12,6 +12,7 @@ import NotFoundDisplay from "@/components/NotFoundDisplay";
 import { normalizeLesson } from "@/lib/normalizeLesson";
 import { withTimeout, isTimeoutError } from "@/lib/withTimeout";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
+import { examOf } from "@/lib/examTerm";
 import LessonForm, { partsToEditable, findWordPartsToEditable, errorPartsToEditable } from "@/components/LessonForm";
 import { orderWordsToEditable } from "@/components/OrderQuestionEditor";
 import { summaryPartsToEditable } from "@/components/SummaryQuestionEditor";
@@ -182,6 +183,7 @@ export default function EditLesson() {
 
       <LessonForm
         initialCategory={lesson.category || "general"}
+        initialExam={examOf(lesson)}
         initialTitle={lesson.title || ""}
         initialBodyText={lesson.bodyText || ""}
         initialPoints={initialPoints}
