@@ -5,11 +5,21 @@ import Link from "next/link";
 import { collection, getDocs, orderBy, query } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { readWithRecovery } from "@/lib/firestoreRead";
-import { sortLessons } from "@/lib/sortByOrder";
+import { sortLessons, sortPassages } from "@/lib/sortByOrder";
 import LoadingDots from "@/components/LoadingDots";
 import SiteSettings from "@/components/SiteSettings";
-import { withTimeout } from "@/lib/withTimeout";
-import { EXAM_TERMS, defaultExamTab, examOf } from "@/lib/examTerm";
+import ExamSwitch from "@/components/ExamSwitch";
+import { examLabel, examOf } from "@/lib/examTerm";
+import { useExam, useExamColor } from "@/lib/useExam";
+import { loadSiteSettings } from "@/lib/siteSettings";
+import { draftHasWork, loadLessonDraft } from "@/lib/lessonDraft";
+import { hasBoard, whiteboardKey } from "@/lib/whiteboardStorage";
+
+const TABS = [
+  { key: "general", label: "문법 영작", desc: "영작 · 빈칸 · 순서 · 어법" },
+  { key: "essay", label: "학교 논술형", desc: "요약문 · 찾아 쓰기 · 조건 영작" },
+  { key: "analyze", label: "지문 분석", desc: "화이트보드에 필기하며 분석" },
+];
 
 function questionCount(l) {
   if (l.category === "essay") {
@@ -27,119 +37,182 @@ function questionCount(l) {
   );
 }
 
-function LessonList({ lessons }) {
-  if (lessons.length === 0) {
-    return <p className="muted">아직 등록된 수업이 없습니다.</p>;
-  }
+function readTab() {
+  const t = new URLSearchParams(window.location.search).get("tab");
+  return TABS.some((x) => x.key === t) ? t : "general";
+}
+
+function LessonList({ lessons, inProgress, emptyText }) {
+  if (lessons.length === 0) return <p className="home-empty">{emptyText}</p>;
   return (
-    <div className="card">
+    <div className="home-list">
       {lessons.map((l) => (
-        <Link
-          key={l.id}
-          href={`/lesson/${l.id}`}
-          className="lesson-list-item"
-          style={{ textDecoration: "none", color: "inherit" }}
-        >
-          <div>
-            <div style={{ fontWeight: 500 }}>{l.title}</div>
-            <div className="muted">문제 {questionCount(l)}개</div>
+        <Link key={l.id} href={`/lesson/${l.id}`} className="home-item">
+          <div className="home-item-main">
+            <div className="home-item-title">
+              {l.title}
+              {inProgress.has(l.id) && <span className="home-badge">풀던 중</span>}
+            </div>
+            <div className="home-item-sub">문제 {questionCount(l)}개</div>
           </div>
-          <span className="btn btn-outline">시작하기</span>
+          <span className="home-item-go">{inProgress.has(l.id) ? "이어서 풀기" : "시작하기"}</span>
         </Link>
       ))}
     </div>
   );
 }
 
+function PassageList({ passages, error }) {
+  if (error) return <p className="error-text">{error}</p>;
+  if (passages.length === 0) return <p className="home-empty">아직 분석할 수 있는 지문이 없어요.</p>;
+  return (
+    <div className="home-list">
+      {passages.map((p) => (
+        <Link key={p.id} href={`/analyze/${p.id}`} className="home-item">
+          <div className="home-item-main">
+            <div className="home-item-title">
+              {p.title}
+              {p.hasNotes && <span className="home-badge">필기 있음</span>}
+            </div>
+            <div className="home-item-sub passage-preview">{p.preview}</div>
+          </div>
+          <span className="home-item-go">분석하기</span>
+        </Link>
+      ))}
+    </div>
+  );
+}
 
 export default function Home() {
   const [lessons, setLessons] = useState(undefined); // undefined = 로딩 중
-  const [activeTab, setActiveTab] = useState("general");
-  const [examTab, setExamTab] = useState(null); // null = 불러온 수업을 보고 정함
+  const [passages, setPassages] = useState([]);
   const [loadError, setLoadError] = useState("");
+  const [passageError, setPassageError] = useState("");
+  const [termLabel, setTermLabel] = useState("");
+  const [tab, setTab] = useState("general");
+  const [inProgress, setInProgress] = useState(() => new Set());
 
   useEffect(() => {
+    setTab(readTab());
     (async () => {
-      try {
-        const q = query(collection(db, "lessons"), orderBy("createdAt", "desc"));
-        const snap = await readWithRecovery(() => getDocs(q));
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .filter((l) => !l.hidden);
+      const [lessonRes, passageRes, settings] = await Promise.allSettled([
+        readWithRecovery(() => getDocs(query(collection(db, "lessons"), orderBy("createdAt", "desc")))),
+        readWithRecovery(() => getDocs(collection(db, "passages"))),
+        loadSiteSettings(),
+      ]);
+      if (settings.status === "fulfilled") setTermLabel(settings.value.termLabel);
+      if (passageRes.status === "fulfilled") {
+        setPassages(
+          passageRes.value.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .filter((p) => String(p.content || "").trim())
+            .sort(sortPassages)
+            .map((p) => ({
+              id: p.id,
+              exam: examOf(p),
+              title: p.title || "제목 없는 지문",
+              preview: String(p.content).trim().slice(0, 160),
+              hasNotes: hasBoard(whiteboardKey(p.id)),
+            }))
+        );
+      } else {
+        console.error(passageRes.reason);
+        setPassageError("지문 목록을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");
+      }
+      if (lessonRes.status === "fulfilled") {
+        const list = lessonRes.value.docs.map((d) => ({ id: d.id, ...d.data() })).filter((l) => !l.hidden);
         list.sort(sortLessons);
+        setInProgress(new Set(list.filter((l) => draftHasWork(loadLessonDraft(l.id))).map((l) => l.id)));
         setLessons(list);
-      } catch (err) {
-        console.error(err);
+      } else {
+        console.error(lessonRes.reason);
         setLoadError("수업 목록을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");
         setLessons([]);
       }
     })();
   }, []);
 
+  const [exam, setExam] = useExam(lessons ? [...lessons, ...passages] : null);
+  useExamColor(lessons ? exam : null);
+
+  function chooseTab(key) {
+    setTab(key);
+    const url = new URL(window.location.href);
+    if (key === "general") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", key);
+    window.history.replaceState(null, "", url);
+  }
+
   if (lessons === undefined) {
     return <LoadingDots full label="수업 목록을 불러오는 중" />;
   }
 
-  const currentExam = examTab || defaultExamTab(lessons);
-  const examLessons = lessons.filter((l) => examOf(l) === currentExam);
-  const generalLessons = examLessons.filter((l) => (l.category || "general") === "general");
-  const essayLessons = examLessons.filter((l) => l.category === "essay");
-  const visibleLessons = activeTab === "essay" ? essayLessons : generalLessons;
+  const examLessons = lessons.filter((l) => examOf(l) === exam);
+  const general = examLessons.filter((l) => (l.category || "general") === "general");
+  const essay = examLessons.filter((l) => l.category === "essay");
+  const examPassages = passages.filter((p) => p.exam === exam);
+  const counts = { general: general.length, essay: essay.length, analyze: examPassages.length };
+  const examCounts = {
+    final: lessons.filter((l) => examOf(l) === "final").length + passages.filter((p) => p.exam === "final").length,
+    midterm: lessons.filter((l) => examOf(l) === "midterm").length + passages.filter((p) => p.exam === "midterm").length,
+  };
 
   return (
     <div className="page fade-in">
-      <div className="topbar">
+      <div className="topbar topbar-exam">
         <div className="brand">영작 연습장</div>
+        <ExamSwitch exam={exam} onChange={setExam} />
         <div className="actions">
           <SiteSettings />
         </div>
       </div>
 
-      <div className="section">
-        <h1>고1 영어 문법 영작 연습</h1>
+      <header className="hero">
+        <div className="hero-eyebrow">고1 영어</div>
+        <h1 className="hero-title">
+          {termLabel && <span className="hero-term">{termLabel} </span>}
+          <span className="hero-exam">{examLabel(exam)}</span> 대비
+        </h1>
         <p className="muted">
-          아래 수업 중 하나를 골라 들어가면 바로 시작할 수 있습니다.
+          {examCounts[exam] > 0
+            ? "아래에서 연습할 것을 골라 바로 시작하세요."
+            : `아직 ${examLabel(exam)} 자료가 없어요. 위에서 다른 시험을 골라 보세요.`}
         </p>
-        <Link href="/analyze" className="btn btn-outline" style={{ display: "inline-block", marginTop: 8, textDecoration: "none" }}>
-          🖊 지문 분석하기
-        </Link>
-      </div>
+      </header>
 
-      <div className="seg" role="tablist" aria-label="시험">
-        {EXAM_TERMS.map((t) => (
+      <div className="big-tabs" role="tablist" aria-label="연습 종류">
+        {TABS.map((t) => (
           <button
             key={t.key}
             type="button"
             role="tab"
-            aria-selected={currentExam === t.key}
-            className={currentExam === t.key ? "active" : ""}
-            onClick={() => setExamTab(t.key)}
+            aria-selected={tab === t.key}
+            className={`big-tab${tab === t.key ? " active" : ""}`}
+            onClick={() => chooseTab(t.key)}
           >
-            {t.label}
+            <span className="big-tab-label">
+              {t.label}
+              <span className="big-tab-count">{counts[t.key]}</span>
+            </span>
+            <span className="big-tab-desc">{t.desc}</span>
           </button>
         ))}
       </div>
 
-      <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
-        <button
-          type="button"
-          className={activeTab === "general" ? "btn btn-accent" : "btn btn-outline"}
-          onClick={() => setActiveTab("general")}
-        >
-          일반
-        </button>
-        <button
-          type="button"
-          className={activeTab === "essay" ? "btn btn-accent" : "btn btn-outline"}
-          onClick={() => setActiveTab("essay")}
-        >
-          학교 논술형 ver
-        </button>
-      </div>
-
-      <div className="section">
-        {loadError ? <p className="error-text">{loadError}</p> : <LessonList lessons={visibleLessons} />}
-      </div>
+      <section className="section fade-in" key={`${exam}-${tab}`}>
+        {loadError && tab !== "analyze" ? (
+          <p className="error-text">{loadError}</p>
+        ) : tab === "general" ? (
+          <LessonList lessons={general} inProgress={inProgress} emptyText={`${examLabel(exam)} 문법 영작 수업이 아직 없어요.`} />
+        ) : tab === "essay" ? (
+          <LessonList lessons={essay} inProgress={inProgress} emptyText={`${examLabel(exam)} 논술형 수업이 아직 없어요.`} />
+        ) : (
+          <>
+            <p className="muted home-note">지문을 고르면 화이트보드에 지문이 떠요. 필기는 이 기기에만 저장돼요.</p>
+            <PassageList passages={examPassages} error={passageError} />
+          </>
+        )}
+      </section>
     </div>
   );
 }

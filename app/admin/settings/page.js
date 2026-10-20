@@ -8,18 +8,39 @@ import { useAdminAuth } from "@/lib/useAdminAuth";
 import AdminTopbar from "@/components/AdminTopbar";
 import { withTimeout } from "@/lib/withTimeout";
 import LoadingDots from "@/components/LoadingDots";
+import { DEFAULT_TERM_LABEL, loadSiteSettings, saveSiteSettings } from "@/lib/siteSettings";
 
 export default function AdminSettings() {
   const user = useAdminAuth();
   const [aiSettings, setAiSettings] = useState(null); // null = 로딩 중
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [termLabel, setTermLabel] = useState(null); // null = 로딩 중
+  const [termSaved, setTermSaved] = useState("");
+  const [termState, setTermState] = useState(""); // "" | "saving" | "saved" | 오류 문구
 
   const uid = user ? user.uid : null;
   useEffect(() => {
     if (!uid) return;
     loadAiSettings();
+    loadSiteSettings().then((d) => {
+      setTermLabel(d.termLabel);
+      setTermSaved(d.termLabel);
+    });
   }, [uid]);
+
+  async function saveTermLabel() {
+    const v = termLabel.trim();
+    setTermState("saving");
+    try {
+      await saveSiteSettings({ termLabel: v });
+      setTermLabel(v);
+      setTermSaved(v);
+      setTermState("saved");
+    } catch (err) {
+      setTermState("저장하지 못했습니다: " + err.message);
+    }
+  }
 
   async function loadAiSettings() {
     try {
@@ -97,6 +118,40 @@ export default function AdminSettings() {
   return (
     <div className="page fade-in">
       <AdminTopbar />
+
+      <div className="section">
+        <h1>사이트 설정</h1>
+        <div className="card">
+          <label htmlFor="termLabel">학기 이름</label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <input
+              id="termLabel"
+              type="text"
+              value={termLabel ?? ""}
+              disabled={termLabel === null}
+              onChange={(e) => {
+                setTermLabel(e.target.value);
+                setTermState("");
+              }}
+              placeholder={DEFAULT_TERM_LABEL}
+            />
+            <button
+              type="button"
+              className="btn btn-accent"
+              style={{ flexShrink: 0 }}
+              disabled={termLabel === null || termState === "saving" || termLabel.trim() === termSaved}
+              onClick={saveTermLabel}
+            >
+              {termState === "saving" ? "저장 중..." : "저장"}
+            </button>
+          </div>
+          <p className="muted" style={{ marginTop: 8 }}>
+            학생 홈 제목에 &quot;{(termLabel ?? "").trim() || "(비움)"} 기말고사 대비&quot;처럼 나와요. 비워 두면 &quot;기말고사 대비&quot;만 나와요.
+            {termState === "saved" && " · 저장했어요."}
+          </p>
+          {termState && termState !== "saving" && termState !== "saved" && <p className="error-text">{termState}</p>}
+        </div>
+      </div>
 
       <div className="section">
         <h1>AI 설정</h1>

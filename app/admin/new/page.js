@@ -7,7 +7,15 @@ import { topOrder } from "@/lib/sortByOrder";
 import { db } from "@/lib/firebase";
 import { useAdminAuth } from "@/lib/useAdminAuth";
 import AdminTopbar from "@/components/AdminTopbar";
+import { loadSitePrefs } from "@/lib/sitePrefs";
+import { DEFAULT_NEW_EXAM } from "@/lib/examTerm";
 import LessonForm from "@/components/LessonForm";
+
+// 새 수업의 기본 시험: 맨 위 시험 스위치에서 마지막으로 고른 시험 (고른 적 없으면 기말고사)
+function startExam() {
+  const v = loadSitePrefs().exam;
+  return v === "midterm" || v === "final" ? v : DEFAULT_NEW_EXAM;
+}
 
 export default function NewLesson() {
   const user = useAdminAuth();
@@ -71,6 +79,7 @@ export default function NewLesson() {
         <h1>새 수업 만들기</h1>
         <LessonForm
           key={formResetKey}
+          initialExam={startExam()}
           onSave={handleCreateLesson}
           saving={saving}
           saveError={saveError}

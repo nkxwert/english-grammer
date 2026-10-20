@@ -1,23 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { readWithRecovery } from "@/lib/firestoreRead";
 import { sortPassages } from "@/lib/sortByOrder";
 import { withTimeout } from "@/lib/withTimeout";
 import { PassagePickerSkeleton } from "@/components/Skeleton";
+import { EXAM_TERMS, ExamContext, examLabel, examOf } from "@/lib/examTerm";
 
 export default function PassagePicker({ onSelect }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [passages, setPassages] = useState(null); // null = 아직 안 불러옴
   const [error, setError] = useState("");
+  const lessonExam = useContext(ExamContext); // 지금 만들고 있는 수업의 시험
+  const [examTab, setExamTab] = useState(lessonExam);
 
   async function handleToggle() {
     const willOpen = !open;
     setOpen(willOpen);
     if (!willOpen) return;
+    setExamTab(lessonExam); // 열 때는 그 수업의 시험 탭부터
     // 열 때마다 새로 불러옵니다 (방금 "즐겨찾기에 저장"한 지문도 바로 보이도록).
     setLoading(true);
     setError("");
@@ -30,6 +34,8 @@ export default function PassagePicker({ onSelect }) {
       setLoading(false);
     }
   }
+
+  const shown = passages && passages.filter((p) => examOf(p) === examTab);
 
   return (
     <div style={{ position: "relative", display: "inline-block" }}>
@@ -59,15 +65,29 @@ export default function PassagePicker({ onSelect }) {
               boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
             }}
           >
+            <div className="seg seg-sm" role="tablist" aria-label="시험">
+              {EXAM_TERMS.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={examTab === t.key}
+                  className={examTab === t.key ? "active" : ""}
+                  onClick={() => setExamTab(t.key)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
             {loading && passages === null && <PassagePickerSkeleton />}
             {error && <p className="error-text" style={{ padding: 10, margin: 0 }}>{error}</p>}
-            {passages && passages.length === 0 && (
+            {shown && shown.length === 0 && (
               <p className="muted" style={{ padding: 10, margin: 0 }}>
-                저장된 지문이 없습니다. 지문 즐겨찾기 메뉴에서 먼저 추가해보세요.
+                {examLabel(examTab)}에 저장된 지문이 없습니다. 지문 즐겨찾기 메뉴에서 먼저 추가해보세요.
               </p>
             )}
-            {passages &&
-              passages.map((p) => (
+            {shown &&
+              shown.map((p) => (
                 <button
                   key={p.id}
                   type="button"
