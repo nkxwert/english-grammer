@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { topOrder } from "@/lib/sortByOrder";
+import { ExamContext } from "@/lib/examTerm";
 
 export default function SavePassageButton({ content }) {
+  const exam = useContext(ExamContext);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
 
@@ -26,6 +28,7 @@ export default function SavePassageButton({ content }) {
       await addDoc(collection(db, "passages"), {
         title: title.trim(),
         content: text,
+        exam,
         order: topOrder(),
         createdAt: serverTimestamp(),
       });

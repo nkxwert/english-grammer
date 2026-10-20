@@ -13,7 +13,7 @@ import SummaryQuestionEditor, {
 } from "@/components/SummaryQuestionEditor";
 import FindWordQuestionEditor from "@/components/FindWordQuestionEditor";
 import ConditionEssayQuestionEditor from "@/components/ConditionEssayQuestionEditor";
-import { DEFAULT_NEW_EXAM, EXAM_TERMS } from "@/lib/examTerm";
+import { DEFAULT_NEW_EXAM, EXAM_TERMS, ExamContext } from "@/lib/examTerm";
 
 // AI 응답은 형태가 살짝 어긋나서 오는 경우가 있어서(필드 누락, 배열이어야 할
 // 자리에 문자열/객체가 오는 등), undefined만 걸러주는 "|| []" 정도로는 부족했습니다.
@@ -819,6 +819,7 @@ export default function LessonForm({
   }
 
   return (
+    <ExamContext.Provider value={exam}>
     <form onSubmit={handleSubmit} className="card">
       <div className="field">
         <label htmlFor="category">수업 유형</label>
@@ -1281,5 +1282,6 @@ export default function LessonForm({
         </button>
       </div>
     </form>
+    </ExamContext.Provider>
   );
 }
