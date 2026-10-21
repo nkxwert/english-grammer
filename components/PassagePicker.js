@@ -9,6 +9,7 @@ import { withTimeout } from "@/lib/withTimeout";
 import { PassagePickerSkeleton } from "@/components/Skeleton";
 import { EXAM_TERMS, ExamContext, examLabel, examOf } from "@/lib/examTerm";
 
+// onSelect(지문 내용, 즐겨찾기 제목)
 export default function PassagePicker({ onSelect }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -92,7 +93,7 @@ export default function PassagePicker({ onSelect }) {
                   key={p.id}
                   type="button"
                   onClick={() => {
-                    onSelect(p.content || "");
+                    onSelect(p.content || "", p.title || "");
                     setOpen(false);
                   }}
                   style={{

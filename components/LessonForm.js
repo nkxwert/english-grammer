@@ -241,6 +241,12 @@ export default function LessonForm({
   const [essayGenError, setEssayGenError] = useState("");
 
   // ---- 논술형 지문 목록 ----
+  // 즐겨찾기에서 지문을 가져오면, 수업 제목이 비어 있을 때만 그 즐겨찾기 제목으로 채움
+  function fillTitleFromPassage(passageTitle) {
+    const t = String(passageTitle || "").trim();
+    if (t) setTitle((cur) => (cur.trim() ? cur : t));
+  }
+
   function updateEssayPassage(index, value) {
     setEssayPassages((prev) => prev.map((p, i) => (i === index ? value : p)));
   }
@@ -854,7 +860,12 @@ export default function LessonForm({
         <div className="field">
           <label htmlFor="bodyText">수업 본문 (영어)</label>
           <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-            <PassagePicker onSelect={(content) => setBodyText(content)} />
+            <PassagePicker
+              onSelect={(content, passageTitle) => {
+                setBodyText(content);
+                fillTitleFromPassage(passageTitle);
+              }}
+            />
             <SavePassageButton content={bodyText} />
           </div>
           <textarea
@@ -880,7 +891,12 @@ export default function LessonForm({
               <div className="field">
                 <label>지문 {i + 1}</label>
                 <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-                  <PassagePicker onSelect={(content) => updateEssayPassage(i, content)} />
+                  <PassagePicker
+                    onSelect={(content, passageTitle) => {
+                      updateEssayPassage(i, content);
+                      fillTitleFromPassage(passageTitle);
+                    }}
+                  />
                   <SavePassageButton content={p} />
                 </div>
                 <textarea
