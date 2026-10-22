@@ -1724,7 +1724,7 @@ th {
 
 .big-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 10px;
   margin-bottom: 20px;
 }
@@ -1915,11 +1915,208 @@ th {
 
 @media (max-width: 560px) {
   .hero-title { font-size: 28px; }
-  .big-tabs { gap: 6px; }
+  .big-tabs { grid-template-columns: repeat(2, 1fr); gap: 6px; }
   .big-tab { padding: 12px 10px; }
   .big-tab-label { flex-direction: column; align-items: flex-start; gap: 4px; font-size: 15px; }
   .big-tab-desc { display: none; }
   .home-item { padding: 14px; }
+}
+
+/* ---- 전 지문 영작 ---- */
+.tr-card {
+  padding: 8px 24px;
+}
+
+.tr-row {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.tr-card > div:last-child .tr-row {
+  border-bottom: none;
+}
+
+.tr-korean {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.6;
+}
+
+.tr-num {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  font-size: 13px;
+  line-height: 24px;
+  text-align: center;
+  color: var(--accent);
+}
+
+.tr-row.ok .tr-num { background: var(--good-bg); color: var(--good); }
+.tr-row.bad .tr-num { background: var(--bad-bg); color: var(--bad); }
+
+.tr-input {
+  min-height: 0;
+}
+
+.tr-result {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--paper);
+  font-size: 14px;
+}
+
+.tr-result-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+
+.tr-score {
+  font-family: var(--font-head);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.tr-score.correct { color: var(--good); }
+.tr-score.incorrect { color: var(--bad); }
+
+.tr-errors {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.tr-errors li {
+  padding: 3px 0;
+}
+
+.tr-errors s {
+  color: var(--bad);
+}
+
+.tr-errors b {
+  color: var(--good);
+  font-weight: 500;
+}
+
+.tr-type {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--bad-bg);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--bad);
+}
+
+.tr-note {
+  color: var(--muted);
+}
+
+.tr-line {
+  margin: 4px 0 0;
+}
+
+.tr-label {
+  display: inline-block;
+  min-width: 56px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.tr-expl {
+  margin: 8px 0 0;
+  color: var(--ink);
+}
+
+.tr-summary {
+  margin-bottom: 16px;
+}
+
+.tr-summary-top {
+  display: flex;
+  gap: 40px;
+  margin-bottom: 16px;
+}
+
+.tr-big {
+  font-family: var(--font-head);
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.tr-big span {
+  font-size: 16px;
+  color: var(--muted);
+}
+
+.tr-summary-title {
+  margin-bottom: 8px;
+  font-weight: 500;
+}
+
+.tr-bar-row {
+  display: grid;
+  grid-template-columns: 72px 1fr 28px;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 0;
+  font-size: 14px;
+}
+
+.tr-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--paper);
+  overflow: hidden;
+}
+
+.tr-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--bad);
+}
+
+.tr-bar-count {
+  text-align: right;
+  color: var(--muted);
+}
+
+/* 수업 만들기: 전 지문 영작 문장 편집 */
+.tr-edit-row {
+  margin-bottom: 10px;
+  padding: 14px 16px;
+}
+
+.tr-edit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.tr-edit-head .btn {
+  padding: 4px 12px;
+  font-size: 13px;
+}
+
+@media (max-width: 560px) {
+  .tr-card { padding: 4px 16px; }
+  .tr-summary-top { gap: 24px; }
 }
 
 /* 좁은 화면: 오른쪽 펜 버튼과 겹치지 않게 왼쪽에 붙이고, 넘치면 옆으로 밀어 보기 */

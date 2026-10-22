@@ -193,6 +193,7 @@ export default function LessonForm({
   initialFindWordQuestions = null,
   initialConditionQuestions = null,
   initialEssayPassages = null,
+  initialTranslateSentences = null,
   onSave,
   saving = false,
   saveError = "",
@@ -239,6 +240,58 @@ export default function LessonForm({
   const [essayCustomInstruction, setEssayCustomInstruction] = useState("");
   const [essayGenerating, setEssayGenerating] = useState(false);
   const [essayGenError, setEssayGenError] = useState("");
+
+  // ---- 전 지문 영작 카테고리 상태 ----
+  // 문장마다 { id, english(원문), korean(번역) }. id는 제출 기록과 연결되므로 저장 시 유지
+  const [translateSentences, setTranslateSentences] = useState(initialTranslateSentences || []);
+  const [translateInstruction, setTranslateInstruction] = useState("");
+  const [translateGenerating, setTranslateGenerating] = useState(false);
+  const [translateGenError, setTranslateGenError] = useState("");
+
+  function updateSentence(id, patch) {
+    setTranslateSentences((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+  }
+
+  async function handleGenerateTranslation() {
+    setTranslateGenError("");
+    if (!bodyText.trim()) {
+      setTranslateGenError("먼저 영어 지문을 넣어 주세요.");
+      return;
+    }
+    if (
+      translateSentences.length > 0 &&
+      !window.confirm("이미 만든 문장 목록이 있어요. 새로 만들면 지금 목록이 전부 바뀌어요. 계속할까요?")
+    ) {
+      return;
+    }
+    setTranslateGenerating(true);
+    try {
+      const res = await fetch("/api/generate-translation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ passage: bodyText, customInstruction: translateInstruction }),
+      });
+      let data;
+      try {
+        data = await res.json();
+      } catch {
+        setTranslateGenError(`요청이 너무 오래 걸려서 응답을 받지 못했어요 (상태 코드 ${res.status}). 지문을 나눠서 다시 시도해 보세요.`);
+        return;
+      }
+      if (!res.ok || data.error) {
+        const extra = data.detail || data.raw;
+        setTranslateGenError(extra ? `${data.error} — 서버 응답: ${String(extra).slice(0, 300)}` : data.error || "만드는 중 오류가 발생했습니다.");
+        return;
+      }
+      setTranslateSentences(
+        asArray(data.sentences).map((x) => ({ id: crypto.randomUUID(), english: asString(x?.english), korean: asString(x?.korean) }))
+      );
+    } catch (err) {
+      setTranslateGenError("만드는 중 오류가 발생했습니다: " + err.message);
+    } finally {
+      setTranslateGenerating(false);
+    }
+  }
 
   // ---- 논술형 지문 목록 ----
   // 즐겨찾기에서 지문을 가져오면, 수업 제목이 비어 있을 때만 그 즐겨찾기 제목으로 채움
@@ -694,6 +747,33 @@ export default function LessonForm({
     e.preventDefault();
     setFormError("");
 
+    if (category === "translate") {
+      const cleanSentences = translateSentences
+        .map((x) => ({ id: x.id, english: x.english.trim(), korean: x.korean.trim() }))
+        .filter((x) => x.english && x.korean);
+      if (!title.trim() || cleanSentences.length === 0) {
+        setFormError("제목과, 원문·번역이 모두 있는 문장이 최소 1개 필요합니다.");
+        return;
+      }
+      onSave({
+        title: title.trim(),
+        bodyText: bodyText.trim(),
+        category: "translate",
+        exam,
+        translateSentences: cleanSentences,
+        grammarPoints: [],
+        blankQuestions: [],
+        orderQuestions: [],
+        grammarErrorQuestions: [],
+        showTransformHint: false,
+        summaryQuestions: [],
+        findWordQuestions: [],
+        conditionQuestions: [],
+        essayPassages: [],
+      });
+      return;
+    }
+
     if (category === "essay") {
       const cleanSummaryQuestions = summaryQuestions
         .filter((q) => q.passage.trim() && extractMarkers(q.summaryTemplate).length > 0)
@@ -751,6 +831,7 @@ export default function LessonForm({
         essayPassages: essayPassages.map((p) => p.trim()).filter(Boolean),
         category: "essay",
         exam,
+        translateSentences: [],
         grammarPoints: [],
         blankQuestions: [],
         orderQuestions: [],
@@ -812,6 +893,7 @@ export default function LessonForm({
       bodyText: bodyText.trim(),
       category: "general",
       exam,
+      translateSentences: [],
       grammarPoints: cleanPoints,
       blankQuestions: cleanBlankQuestions,
       orderQuestions: cleanOrderQuestions,
@@ -832,6 +914,7 @@ export default function LessonForm({
         <select id="category" value={category} onChange={(e) => setCategory(e.target.value)}>
           <option value="general">일반 (문법 연습)</option>
           <option value="essay">학교 논술형 ver</option>
+          <option value="translate">전 지문 영작</option>
         </select>
       </div>
 
@@ -876,6 +959,83 @@ export default function LessonForm({
             placeholder="교과서 본문을 붙여넣으세요."
           />
         </div>
+      )}
+
+      {category === "translate" && (
+        <>
+          <div className="field">
+            <label htmlFor="translateBody">영어 지문 (원문)</label>
+            <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+              <PassagePicker
+                onSelect={(content, passageTitle) => {
+                  setBodyText(content);
+                  fillTitleFromPassage(passageTitle);
+                }}
+              />
+              <SavePassageButton content={bodyText} />
+            </div>
+            <textarea
+              id="translateBody"
+              value={bodyText}
+              onChange={(e) => setBodyText(e.target.value)}
+              rows={8}
+              placeholder="학생이 한국어 번역을 보고 다시 영작할 영어 지문을 붙여넣으세요."
+            />
+          </div>
+
+          <div className="card" style={{ marginBottom: 16, background: "var(--paper)" }}>
+            <div className="field">
+              <label htmlFor="translateInstruction">AI 요청사항 (선택)</label>
+              <input
+                id="translateInstruction"
+                type="text"
+                value={translateInstruction}
+                onChange={(e) => setTranslateInstruction(e.target.value)}
+                placeholder="예: 조금 더 직역에 가깝게, 긴 문장은 둘로 나눠 줘"
+              />
+            </div>
+            <button type="button" className="btn btn-accent" onClick={handleGenerateTranslation} disabled={translateGenerating}>
+              {translateGenerating ? "만드는 중..." : "문장 나누고 한국어 번역 만들기"}
+            </button>
+            <p className="muted" style={{ marginTop: 8 }}>
+              AI가 지문을 문장마다 나누고 한국어로 번역해요. 학생은 한국어를 보고 문장마다 영작하고, 원문과 비교해 채점받아요.
+            </p>
+            {translateGenError && <p className="error-text">{translateGenError}</p>}
+          </div>
+
+          <div className="field">
+            <label>문장 목록 ({translateSentences.length}문장)</label>
+            {translateSentences.length === 0 && (
+              <p className="muted">위 버튼으로 만들거나, 아래 &quot;문장 추가&quot;로 직접 넣어 주세요.</p>
+            )}
+            {translateSentences.map((x, i) => (
+              <div key={x.id} className="card tr-edit-row">
+                <div className="tr-edit-head">
+                  <b>{i + 1}</b>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => setTranslateSentences((prev) => prev.filter((y) => y.id !== x.id))}
+                  >
+                    삭제
+                  </button>
+                </div>
+                <label>한국어 (학생에게 보임)</label>
+                <textarea rows={2} value={x.korean} onChange={(e) => updateSentence(x.id, { korean: e.target.value })} />
+                <label style={{ marginTop: 8 }}>영어 원문 (채점 기준)</label>
+                <textarea rows={2} value={x.english} onChange={(e) => updateSentence(x.id, { english: e.target.value })} />
+              </div>
+            ))}
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ marginTop: 8 }}
+              onClick={() => setTranslateSentences((prev) => [...prev, { id: crypto.randomUUID(), english: "", korean: "" }])}
+            >
+              + 문장 추가
+            </button>
+          </div>
+        </>
       )}
 
       {category === "essay" && (

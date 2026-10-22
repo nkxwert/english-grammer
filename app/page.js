@@ -18,10 +18,12 @@ import { hasBoard, whiteboardKey } from "@/lib/whiteboardStorage";
 const TABS = [
   { key: "general", label: "문법 영작", desc: "영작 · 빈칸 · 순서 · 어법" },
   { key: "essay", label: "학교 논술형", desc: "요약문 · 찾아 쓰기 · 조건 영작" },
+  { key: "translate", label: "전 지문 영작", desc: "한국어 지문 보고 전체 영작" },
   { key: "analyze", label: "지문 분석", desc: "화이트보드에 필기하며 분석" },
 ];
 
 function questionCount(l) {
+  if (l.category === "translate") return l.translateSentences?.length ?? 0;
   if (l.category === "essay") {
     return (
       (l.summaryQuestions?.length ?? 0) +
@@ -169,8 +171,9 @@ export default function Home() {
   const examLessons = lessons.filter((l) => examOf(l) === exam);
   const general = examLessons.filter((l) => (l.category || "general") === "general");
   const essay = examLessons.filter((l) => l.category === "essay");
+  const translate = examLessons.filter((l) => l.category === "translate");
   const examPassages = passages.filter((p) => p.exam === exam);
-  const counts = { general: general.length, essay: essay.length, analyze: examPassages.length };
+  const counts = { general: general.length, essay: essay.length, translate: translate.length, analyze: examPassages.length };
   const examCounts = {
     final: lessons.filter((l) => examOf(l) === "final").length + passages.filter((p) => p.exam === "final").length,
     midterm: lessons.filter((l) => examOf(l) === "midterm").length + passages.filter((p) => p.exam === "midterm").length,
@@ -223,6 +226,8 @@ export default function Home() {
           <LessonList lessons={general} inProgress={inProgress} emptyText={`${examLabel(exam)} 문법 영작 수업이 아직 없어요.`} />
         ) : tab === "essay" ? (
           <LessonList lessons={essay} inProgress={inProgress} emptyText={`${examLabel(exam)} 논술형 수업이 아직 없어요.`} />
+        ) : tab === "translate" ? (
+          <LessonList lessons={translate} inProgress={inProgress} emptyText={`${examLabel(exam)} 전 지문 영작이 아직 없어요.`} />
         ) : (
           <>
             <HelpNote>지문을 고르면 화이트보드에 지문이 떠요. 필기는 이 기기에만 저장돼요.</HelpNote>

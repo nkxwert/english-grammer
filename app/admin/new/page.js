@@ -9,6 +9,7 @@ import { useAdminAuth } from "@/lib/useAdminAuth";
 import AdminTopbar from "@/components/AdminTopbar";
 import { loadSitePrefs } from "@/lib/sitePrefs";
 import { DEFAULT_NEW_EXAM } from "@/lib/examTerm";
+import { reportError } from "@/lib/reportError";
 import LessonForm from "@/components/LessonForm";
 
 // 새 수업의 기본 시험: 맨 위 시험 스위치에서 마지막으로 고른 시험 (고른 적 없으면 기말고사)
@@ -44,6 +45,7 @@ export default function NewLesson() {
       setFormResetKey((k) => k + 1); // LessonForm을 다시 마운트해서 입력값 초기화
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
+      reportError({ kind: "save", message: err.message, question: "새 수업 저장" });
       setSaveError(
         isTimeoutError(err)
           ? "timeout — 20초 안에 저장되지 않았어요. 인터넷 연결을 확인하고 다시 저장해 주세요."

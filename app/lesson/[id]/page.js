@@ -23,6 +23,8 @@ import { examLabel, examOf } from "@/lib/examTerm";
 import { useExamColor } from "@/lib/useExam";
 import { withTimeout } from "@/lib/withTimeout";
 import { copyText } from "@/lib/copyText";
+import { reportContext, reportError } from "@/lib/reportError";
+import { TranslationSentence, TranslationSummary } from "@/components/TranslationPlay";
 import { clearLessonDraft, draftHasWork, draftSummary, formatSavedAt, loadLessonDraft, pruneLessonDrafts, saveLessonDraft } from "@/lib/lessonDraft";
 
 // 채점 결과가 "정상적으로" 나왔는지 (오류 결과는 아직 안 푼 것으로 취급해서 다시 채점 가능)
@@ -32,6 +34,9 @@ function isOk(r) {
 
 // 모든 문제를 채점받았는지
 function isAllGraded(lesson, results) {
+  if (lesson.category === "translate") {
+    return (lesson.translateSentences || []).every((x) => isOk(results[x.id]));
+  }
   if (lesson.category === "essay") {
     return (
       (lesson.summaryQuestions || []).every((q) => isMultiBlankDone(q, results[q.id])) &&
@@ -62,7 +67,17 @@ function normWord(s) {
 
 // 서버가 HTML 오류 페이지(504 등)를 돌려줘도 "Unexpected token <" 대신
 // 알아볼 수 있는 메시지가 나오도록 응답을 안전하게 읽습니다.
-async function postJSON(url, body) {
+async function postJSON(url, body, question) {
+  try {
+    return await postJSONOnce(url, body);
+  } catch (err) {
+    // 채점이 실패하면 관리자 이메일로 알림 (같은 오류는 10분에 한 번)
+    reportError({ kind: "grading", message: err.message, status: err.status, detail: err.raw, question: question || url });
+    throw err;
+  }
+}
+
+async function postJSONOnce(url, body) {
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -220,6 +235,13 @@ export default function LessonPractice() {
   }
 
   const isEssay = lesson?.category === "essay";
+  const isTranslate = lesson?.category === "translate";
+  const translateSentences = lesson?.translateSentences || [];
+  // 오류 알림 메일에 넣을 지금 상황
+  useEffect(() => {
+    reportContext.lessonTitle = lesson ? `${lesson.title} (${lesson.id})` : "";
+    reportContext.student = nameConfirmed ? `${studentName} · ${studentNumber}` : "";
+  }, [lesson, nameConfirmed, studentName, studentNumber]);
   useExamColor(lesson ? examOf(lesson) : null); // 강조색을 이 수업의 시험 색으로
   // 논술형 수업 필기 도구 (홈 화면 "설정"에서 끌 수 있음)
   const [notesEnabled, setNotesEnabled] = useState(false);
@@ -237,6 +259,7 @@ export default function LessonPractice() {
 
   const allFilled = useMemo(() => {
     if (!lesson) return false;
+    if (isTranslate) return translateSentences.every((x) => (answers[x.id] || "").trim());
     if (isEssay) {
       const sOk = summaryQuestions.every((q) =>
         q.parts
@@ -259,7 +282,7 @@ export default function LessonPractice() {
     const oqOk = orderQuestions.every((q) => (answers[q.id] || "").trim());
     const geqOk = grammarErrorQuestions.every((q) => (answers[q.id] || "").trim());
     return gpOk && bqOk && oqOk && geqOk;
-  }, [lesson, answers, isEssay, grammarPoints, blankQuestions, orderQuestions, grammarErrorQuestions, summaryQuestions, findWordQuestions, conditionQuestions]);
+  }, [lesson, answers, isEssay, isTranslate, translateSentences, grammarPoints, blankQuestions, orderQuestions, grammarErrorQuestions, summaryQuestions, findWordQuestions, conditionQuestions]);
 
   const allAttempted = useMemo(() => !!lesson && isAllGraded(lesson, results), [lesson, results]);
 
@@ -522,6 +545,47 @@ export default function LessonPractice() {
     }
   }
 
+  // ---- 전 지문 영작 채점 (문장마다) ----
+  async function gradeOneSentence(x) {
+    const i = translateSentences.findIndex((y) => y.id === x.id);
+    const studentAnswer = (answers[x.id] || "").trim();
+    try {
+      const data = await postJSON(
+        "/api/grade-translation",
+        {
+          korean: x.korean,
+          english: x.english,
+          studentAnswer,
+          prev: translateSentences[i - 1]?.english || "",
+          next: translateSentences[i + 1]?.english || "",
+        },
+        `${i + 1}번 문장: ${x.korean}`
+      );
+      setResults((prev) => ({ ...prev, [x.id]: data }));
+      logSubmission({
+        questionType: "translation",
+        grammarPointId: x.id,
+        questionLabel: x.korean,
+        studentAnswer,
+        aiFeedback: {
+          score: data.score,
+          isCorrect: data.isCorrect,
+          explanation: data.explanation,
+          suggestion: data.corrected || "",
+          errors: data.errors || [],
+        },
+      });
+    } catch (err) {
+      setResults((prev) => ({
+        ...prev,
+        [x.id]: { error: true, message: err.message, status: err.status, raw: err.raw, timestamp: new Date().toISOString() },
+      }));
+      return false; // 채점 오류 (게이지 칸을 빨갛게)
+    } finally {
+      setCompletedCount((c) => c + 1);
+    }
+  }
+
   async function handleGradeAll() {
     if (grading || !allFilled) return;
 
@@ -536,7 +600,9 @@ export default function LessonPractice() {
     };
     const pending = (list, title, grade) =>
       list.flatMap((q, i) => (isOk(results[q.id]) ? [] : [{ label: `${title} ${i + 1}번`, run: () => grade(q) }]));
-    const jobs = isEssay
+    const jobs = isTranslate
+      ? translateSentences.flatMap((x, i) => (isOk(results[x.id]) ? [] : [{ label: `${i + 1}번 문장`, run: () => gradeOneSentence(x) }]))
+      : isEssay
       ? [
           ...summaryQuestions.flatMap((q, i) => blanksOf(q, i + 1, gradeOneSummaryBlank)),
           ...findWordQuestions.flatMap((q, i) => blanksOf(q, summaryQuestions.length + i + 1, gradeOneFindWordBlank)),
@@ -681,7 +747,7 @@ export default function LessonPractice() {
       <div className="exam-badge">{examLabel(examOf(lesson))}</div>
       <h1>{lesson.title}</h1>
 
-      {!isEssay && (
+      {!isEssay && !isTranslate && (
         <div className="section">
           <h3>수업 본문</h3>
           {allAttempted ? (
@@ -695,7 +761,47 @@ export default function LessonPractice() {
         </div>
       )}
 
-      {!isEssay && (
+      {isTranslate && (
+        <div className="section">
+          <TranslationSummary sentences={translateSentences} results={results} />
+          <p className="muted" style={{ marginBottom: 12 }}>
+            한국어 문장을 보고 영어 지문 전체를 영작하세요. 관사, 시제, 수 일치, 전치사, 철자까지 꼼꼼히 채점해요.
+          </p>
+          <div className="card tr-card">
+            {translateSentences.map((x, idx) => {
+              const result = results[x.id];
+              return (
+                <div key={x.id}>
+                  <TranslationSentence
+                    num={idx + 1}
+                    sentence={x}
+                    value={answers[x.id]}
+                    onChange={(v) => setAnswers((prev) => ({ ...prev, [x.id]: v }))}
+                    disabled={grading || isOk(result)}
+                    result={result}
+                  />
+                  {result && result.error && (
+                    <div className="feedback incorrect" style={{ marginTop: 4 }}>
+                      <p>채점 중 오류가 발생했습니다: {result.message}</p>
+                      <button className="error-copy-btn" onClick={() => copyError(x.korean, x.id, result)}>
+                        {copiedId === x.id ? "복사됨!" : "에러 복사하기"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {allAttempted && lesson.bodyText && (
+            <details style={{ marginTop: 16 }}>
+              <summary style={{ cursor: "pointer", marginBottom: 8 }}>원문 지문 전체 보기</summary>
+              <div className="card" style={{ whiteSpace: "pre-wrap" }}>{lesson.bodyText}</div>
+            </details>
+          )}
+        </div>
+      )}
+
+      {!isEssay && !isTranslate && (
         <>
           <div className="section">
             <h3>영작 문제</h3>

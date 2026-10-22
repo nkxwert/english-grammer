@@ -16,8 +16,9 @@ Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니�
 - Firestore 규칙(`firestore.rules`)을 바꾸면 Firebase 콘솔에 직접 다시 게시해야 함.
 
 ## 데이터 구조 (Firestore)
-- `lessons`: `category`("general"|"essay"), `exam`("final"|"midterm", 없으면 중간고사로 취급, 새 수업 기본 final), `title`, `bodyText`, `order`(드래그 순서, 새 수업은 `-Date.now()`로 맨 위), `hidden`, `createdAt`
+- `lessons`: `category`("general"|"essay"|"translate"), `exam`("final"|"midterm", 없으면 중간고사로 취급, 새 수업 기본 final), `title`, `bodyText`, `order`(드래그 순서, 새 수업은 `-Date.now()`로 맨 위), `hidden`, `createdAt`
   - general: `grammarPoints`(영작), `orderQuestions`, `blankQuestions`, `grammarErrorQuestions`, `showTransformHint`
+  - translate(전 지문 영작): `bodyText`(영어 원문), `translateSentences[]`({id, english, korean})
   - essay: `essayPassages[]`, `summaryQuestions`(layout paragraph|table, passage2, 빈칸 parts에 minWords/maxWords/startsWith/wordBank/wordBankRequireAll/korean/answerLine), `findWordQuestions`, `conditionQuestions`
   - 문제 id는 저장 시 유지됨(예전 gp0 형식 + 새 UUID 혼재). 제출 기록과 연결되므로 바꾸지 말 것.
 - `submissions`: lessonId, studentName, studentNumber, questionType, grammarPointId(요약문/찾아쓰기는 "질문id:빈칸id"), questionLabel(제출 시점 문제 문구), studentAnswer, aiFeedback{score,isCorrect,explanation,suggestion}, submittedAt
@@ -31,7 +32,7 @@ Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니�
 - `components/LessonForm.js`: 수업 생성/수정 공용 폼 + AI 문제 생성(요청사항 입력란 포함). AI 응답은 `asArray/asString/asStringArray`로 타입 검사.
 - `app/admin/lessons/[id]/edit/page.js`, `app/admin/new/page.js`: 저장 20초 넘으면 "timeout" 표시. 새 수업은 미리 정한 id로 setDoc(재시도해도 중복 없음).
 - `app/lesson/[id]/page.js`: 학생 풀이/채점. 오류 난 문제만 재채점, AI 요청 동시 4개 제한.
-- `app/api/*`: generate-questions, generate-essay-questions, grade, grade-essay(코드로 조건 사전검사: lib/blankRules.js), grade-error, suggest-base-form. 모두 `maxDuration = 60`, AI JSON은 `lib/aiJson.js`로 파싱.
+- `app/api/*`: generate-questions, generate-essay-questions, generate-translation, grade, grade-essay(코드로 조건 사전검사: lib/blankRules.js), grade-error, grade-translation, suggest-base-form, report-error(오류 알림 메일, Resend: Vercel 환경변수 RESEND_API_KEY·ERROR_REPORT_EMAIL). 모두 `maxDuration = 60`, AI JSON은 `lib/aiJson.js`로 파싱.
 - `lib/firestoreRead.js`: 읽기 7초 무응답 시 Firestore 연결 재설정 후 재시도(모바일에서 로딩 멈춤 대응).
 - `lib/useDragReorder.js`: 수업 목록·지문 즐겨찾기 드래그 정렬. `lib/sortByOrder.js`: 정렬 규칙.
 - `lib/normalizeLesson.js`: 불러온 수업 데이터 기본값 채우기.
