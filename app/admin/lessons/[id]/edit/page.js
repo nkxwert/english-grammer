@@ -13,6 +13,7 @@ import { normalizeLesson } from "@/lib/normalizeLesson";
 import { withTimeout, isTimeoutError } from "@/lib/withTimeout";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 import { examOf } from "@/lib/examTerm";
+import { reportError } from "@/lib/reportError";
 import LessonForm, { partsToEditable, findWordPartsToEditable, errorPartsToEditable } from "@/components/LessonForm";
 import { orderWordsToEditable } from "@/components/OrderQuestionEditor";
 import { summaryPartsToEditable } from "@/components/SummaryQuestionEditor";
@@ -66,6 +67,7 @@ export default function EditLesson() {
       setSaved(true);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
+      reportError({ kind: "save", message: err.message, question: "수업 수정 저장" });
       setSaveError(
         isTimeoutError(err)
           ? "timeout — 20초 안에 저장되지 않았어요. 인터넷 연결을 확인하고 다시 저장해 주세요."
@@ -195,6 +197,11 @@ export default function EditLesson() {
         initialFindWordQuestions={initialFindWordQuestions}
         initialConditionQuestions={initialConditionQuestions}
         initialEssayPassages={initialEssayPassages}
+        initialTranslateSentences={(lesson.translateSentences || []).map((x) => ({
+          id: x.id || crypto.randomUUID(),
+          english: String(x.english || ""),
+          korean: String(x.korean || ""),
+        }))}
         onSave={handleSave}
         saving={saving}
         saveError={saveError}

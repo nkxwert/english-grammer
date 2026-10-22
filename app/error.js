@@ -3,12 +3,19 @@
 import { useEffect, useState } from "react";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 import { copyText } from "@/lib/copyText";
+import { reportError } from "@/lib/reportError";
 
 export default function GlobalError({ error, reset }) {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     console.error(error);
+    // 관리자 이메일로 알림 (같은 오류는 10분에 한 번)
+    reportError({
+      kind: "crash",
+      message: error?.message || "화면 오류",
+      detail: [error?.digest ? `Digest: ${error.digest}` : "", String(error?.stack || "").slice(0, 2500)].filter(Boolean).join("\n"),
+    });
   }, [error]);
 
   function copyError() {

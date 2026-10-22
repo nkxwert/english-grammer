@@ -19,6 +19,7 @@ import { useAdminAuth } from "@/lib/useAdminAuth";
 import { useDragReorder } from "@/lib/useDragReorder";
 import { sortPassages, topOrder } from "@/lib/sortByOrder";
 import AdminTopbar from "@/components/AdminTopbar";
+import { reportError } from "@/lib/reportError";
 import { withTimeout } from "@/lib/withTimeout";
 import { PassageCardSkeleton } from "@/components/Skeleton";
 import { DEFAULT_NEW_EXAM, EXAM_TERMS, examLabel, examOf } from "@/lib/examTerm";
@@ -76,6 +77,7 @@ export default function PassageLibrary() {
       setExam(newExam); // 방금 넣은 지문이 보이는 시험으로
       load();
     } catch (err) {
+      reportError({ kind: "save", message: err.message, question: "지문 추가" });
       alert("저장 중 오류가 발생했습니다: " + err.message);
     } finally {
       setSaving(false);
@@ -100,6 +102,7 @@ export default function PassageLibrary() {
       setEditingId(null);
       load();
     } catch (err) {
+      reportError({ kind: "save", message: err.message, question: "지문 수정" });
       alert("수정 중 오류가 발생했습니다: " + err.message);
     }
   }

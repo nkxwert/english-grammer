@@ -24,6 +24,7 @@ import { examLabel, examOf } from "@/lib/examTerm";
 import { useExam, useExamColor } from "@/lib/useExam";
 
 function questionCount(l) {
+  if (l.category === "translate") return l.translateSentences?.length ?? 0;
   if (l.category === "essay") {
     return (
       (l.summaryQuestions?.length ?? 0) +
@@ -183,6 +184,13 @@ export default function AdminDashboard() {
             onClick={() => setLessonTab("essay")}
           >
             학교 논술형 ver
+          </button>
+          <button
+            type="button"
+            className={lessonTab === "translate" ? "btn btn-accent" : "btn btn-outline"}
+            onClick={() => setLessonTab("translate")}
+          >
+            전 지문 영작
           </button>
         </div>
         {loadingLessons ? (

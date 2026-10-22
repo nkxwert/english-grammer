@@ -211,6 +211,13 @@ export default function AllSubmissions() {
             >
               학교 논술형 ver
             </button>
+            <button
+              type="button"
+              className={filterTab === "translate" ? "btn btn-accent" : "btn btn-outline"}
+              onClick={() => setFilterTab("translate")}
+            >
+              전 지문 영작
+            </button>
           </div>
 
           {lessonsInTab.length === 0 ? (
