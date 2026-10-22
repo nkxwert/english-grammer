@@ -7,7 +7,7 @@ const HOURLY_LIMIT = 30;
 let windowStart = 0;
 let sentInWindow = 0;
 
-const KIND_LABEL = { grading: "채점 오류", crash: "화면 오류", save: "저장 오류" };
+const KIND_LABEL = { grading: "채점 오류", crash: "화면 오류", save: "저장 오류", test: "테스트" };
 
 function clip(v, n) {
   return String(v ?? "").slice(0, n);
@@ -75,12 +75,14 @@ export async function POST(request) {
       }),
     });
     if (!res.ok) {
-      console.error("오류 메일 전송 실패:", res.status, await res.text().catch(() => ""));
-      return NextResponse.json({ sent: false, reason: "send-failed" });
+      const errText = await res.text().catch(() => "");
+      console.error("오류 메일 전송 실패:", res.status, errText);
+      // Resend가 알려 준 이유를 돌려줌 (테스트 화면에서 원인 확인용, 키 값은 들어 있지 않음)
+      return NextResponse.json({ sent: false, reason: "send-failed", status: res.status, detail: errText.slice(0, 500) });
     }
     return NextResponse.json({ sent: true });
   } catch (err) {
     console.error("오류 메일 전송 실패:", err);
-    return NextResponse.json({ sent: false, reason: "send-failed" });
+    return NextResponse.json({ sent: false, reason: "send-failed", detail: String(err?.message || err).slice(0, 300) });
   }
 }
