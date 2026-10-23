@@ -46,6 +46,8 @@ ${lenient
   : "- 엄격하게 채점: 문법·어법 오류가 하나라도 있으면 오답(isCorrect false). 대소문자·문장부호 실수는 errors에 '기타'로 적되 그것만으로는 오답 처리하지 마세요."}
 - 점수(0~10): 10 = 완벽, 오류 개수와 심각도에 따라 감점. 뜻이 크게 다르면 3점 이하.
 - errors의 type은 반드시 다음 중 하나: ${TRANSLATION_ERROR_TYPES.join(", ")}
+- 오답(isCorrect false)이면 errors를 절대 비워 두지 마세요. 틀린 이유를 하나 이상 반드시 적으세요.
+- 학생 답이 한국어 뜻과 크게 다르거나, 거의 비어 있거나, 상관없는 문장이면 type "뜻이 다름"으로 적고(wrong에는 학생 답 전체, fix에는 올바른 문장), 점수는 0~3점으로 주세요.
 - wrong에는 학생 답에서 틀린 부분을 그대로(빠진 내용이면 빈 문자열), fix에는 고친 표현을 쓰세요.
 - corrected에는 학생이 쓴 문장을 최소한으로 고친 올바른 문장을 쓰세요 (원문으로 통째로 바꾸지 말고 학생 문장을 살려서).
 
@@ -75,11 +77,23 @@ ${lenient
         fix: String(e?.fix || "").slice(0, 200),
         note: String(e?.note || "").slice(0, 300),
       }));
+    const score = toScore(fb.score);
+    const isCorrect = toBool(fb.isCorrect);
+    const corrected = typeof fb.corrected === "string" ? fb.corrected : "";
+    // 오답인데 AI가 틀린 부분을 하나도 안 적은 경우: 요약에 빠지지 않도록 하나 채움
+    if (!isCorrect && errors.length === 0) {
+      errors.push({
+        type: score <= 3 ? "뜻이 다름" : "기타",
+        wrong: score <= 3 ? studentAnswer.slice(0, 200) : "",
+        fix: (corrected || english).slice(0, 200),
+        note: "",
+      });
+    }
     return NextResponse.json({
-      score: toScore(fb.score),
-      isCorrect: toBool(fb.isCorrect),
+      score,
+      isCorrect,
       errors,
-      corrected: typeof fb.corrected === "string" ? fb.corrected : "",
+      corrected,
       explanation: typeof fb.explanation === "string" ? fb.explanation : "",
     });
   } catch (err) {

@@ -92,8 +92,10 @@ export function TranslationSummary({ sentences, results }) {
             </div>
           ))}
         </>
-      ) : (
+      ) : correct === graded.length ? (
         <p className="muted">틀린 부분이 없어요. 완벽해요!</p>
+      ) : (
+        <p className="muted">고칠 문장이 있어요. 아래에서 문장마다 고친 문장과 설명을 확인해 보세요.</p>
       )}
     </div>
   );
