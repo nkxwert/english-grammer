@@ -158,7 +158,7 @@ export default function LessonSubmissions() {
         <Link href={`/admin/lessons/${lesson.id}/edit`}>이 수업 수정하기</Link>
       </p>
       <p style={{ marginBottom: 24 }}>
-        <Link href="/admin/submissions">여러 수업 제출 현황 한번에 보기 →</Link>
+        <Link href="/admin/submissions">전체 사용 현황 보기 →</Link>
       </p>
 
       {loadError && <p className="error-text">{loadError}</p>}

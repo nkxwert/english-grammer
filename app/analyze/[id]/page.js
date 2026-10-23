@@ -10,6 +10,7 @@ import { loadPrefs, whiteboardKey } from "@/lib/whiteboardStorage";
 import LoadingDots from "@/components/LoadingDots";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 import PassageWhiteboard from "@/components/PassageWhiteboard";
+import { trackUsage } from "@/lib/usage";
 
 export default function AnalyzePassage() {
   const { id } = useParams();
@@ -37,6 +38,10 @@ export default function AnalyzePassage() {
         const data = snap.exists() ? snap.data() : null;
         const text = String(data?.content || "").trim();
         setPassage(text ? { text, title: data.title || "제목 없는 지문" } : null);
+        if (text) {
+          trackUsage("visit");
+          trackUsage("passage", id);
+        }
       } catch (err) {
         console.error(err);
         setLoadError("지문을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");

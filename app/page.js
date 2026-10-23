@@ -14,6 +14,7 @@ import { useExam, useExamColor } from "@/lib/useExam";
 import { loadSiteSettings } from "@/lib/siteSettings";
 import { draftHasWork, loadLessonDraft } from "@/lib/lessonDraft";
 import { hasBoard, whiteboardKey } from "@/lib/whiteboardStorage";
+import { trackUsage } from "@/lib/usage";
 
 const TABS = [
   { key: "general", label: "문법 영작", desc: "영작 · 빈칸 · 순서 · 어법" },
@@ -114,6 +115,7 @@ export default function Home() {
   const [inProgress, setInProgress] = useState(() => new Set());
 
   useEffect(() => {
+    trackUsage("visit");
     setTab(readTab());
     (async () => {
       const [lessonRes, passageRes, settings] = await Promise.allSettled([

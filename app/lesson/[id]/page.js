@@ -24,6 +24,7 @@ import { useExamColor } from "@/lib/useExam";
 import { withTimeout } from "@/lib/withTimeout";
 import { copyText } from "@/lib/copyText";
 import { reportContext, reportError } from "@/lib/reportError";
+import { trackUsage } from "@/lib/usage";
 import { TranslationSentence, TranslationSummary } from "@/components/TranslationPlay";
 import { clearLessonDraft, draftHasWork, draftSummary, formatSavedAt, loadLessonDraft, pruneLessonDrafts, saveLessonDraft } from "@/lib/lessonDraft";
 
@@ -166,6 +167,8 @@ export default function LessonPractice() {
         const d = loaded ? loadLessonDraft(loaded.id) : null;
         setLesson(loaded);
         if (!loaded) return;
+        trackUsage("visit");
+        trackUsage("lesson", loaded.id);
         pruneLessonDrafts();
         if (d && draftHasWork(d) && !isAllGraded(loaded, d.results)) {
           setPendingDraft(d); // 항상 물어본 뒤에만 불러옴

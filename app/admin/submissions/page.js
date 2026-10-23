@@ -9,10 +9,35 @@ import AdminTopbar from "@/components/AdminTopbar";
 import { withTimeout } from "@/lib/withTimeout";
 import { normalizeLesson } from "@/lib/normalizeLesson";
 import { lookupQuestion } from "@/lib/lookupQuestion";
-import { buildDateGroups, formatTime } from "@/lib/submissionHelpers";
+import { buildDateGroups, formatTime, studentKeyOf } from "@/lib/submissionHelpers";
 import LoadingDots from "@/components/LoadingDots";
 import { examLabel, examOf } from "@/lib/examTerm";
 import { useExam, useExamColor } from "@/lib/useExam";
+import { dayKey } from "@/lib/usage";
+import { DayColumns, RankBars, RateBars, StatTiles } from "@/components/UsageCharts";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PERIODS = [
+  { key: 7, label: "최근 7일" },
+  { key: 30, label: "최근 30일" },
+  { key: 0, label: "전체" },
+];
+const TYPE_LABELS = [
+  { key: "general", label: "문법 영작" },
+  { key: "essay", label: "학교 논술형" },
+  { key: "translate", label: "전 지문 영작" },
+];
+
+function subDay(s) {
+  const d = s.submittedAt?.toDate?.();
+  return d ? dayKey(d) : null;
+}
+
+function dayLabels(key) {
+  const [y, m, d] = key.split("-").map(Number);
+  const wd = ["일", "월", "화", "수", "목", "금", "토"][new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  return { label: `${m}월 ${d}일 (${wd})`, short: `${m}/${d}` };
+}
 
 function toDateInputValue(d) {
   // <input type="date">가 기대하는 YYYY-MM-DD 형식으로 변환
@@ -29,6 +54,10 @@ export default function AllSubmissions() {
   const [lessonMap, setLessonMap] = useState({});
   const [submissions, setSubmissions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [usageDays, setUsageDays] = useState([]); // [{ id: "YYYY-MM-DD", visits, lessonOpens, passageOpens }]
+  const [passageMap, setPassageMap] = useState({});
+  const [usageError, setUsageError] = useState("");
+  const [period, setPeriod] = useState(7);
   const [loadError, setLoadError] = useState("");
 
   const [search, setSearch] = useState("");
@@ -71,6 +100,22 @@ export default function AllSubmissions() {
       const subs = subsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
       subs.sort((a, b) => (b.submittedAt?.toMillis?.() ?? 0) - (a.submittedAt?.toMillis?.() ?? 0));
       setSubmissions(subs);
+
+      // 날짜별 사용량·지문 이름 (못 불러와도 채점 통계는 보여 줌)
+      const [usageRes, passageRes] = await Promise.allSettled([
+        readWithRecovery(() => getDocs(collection(db, "usageDaily"))),
+        readWithRecovery(() => getDocs(collection(db, "passages"))),
+      ]);
+      if (usageRes.status === "fulfilled") {
+        setUsageDays(usageRes.value.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setUsageError("");
+      } else {
+        console.error(usageRes.reason);
+        setUsageError("방문·지문 분석 기록을 불러오지 못했어요. Firebase 콘솔에 새 규칙을 게시했는지 확인해 주세요.");
+      }
+      if (passageRes.status === "fulfilled") {
+        setPassageMap(Object.fromEntries(passageRes.value.docs.map((d) => [d.id, { id: d.id, ...d.data() }])));
+      }
     } catch (err) {
       console.error(err);
       setLoadError("불러오지 못했습니다: " + err.message);
@@ -126,6 +171,89 @@ export default function AllSubmissions() {
     [filteredSubmissions, visibleCount]
   );
 
+  // ---- 사용 현황 통계 ----
+  const stats = useMemo(() => {
+    const today = dayKey();
+    let days;
+    if (period) {
+      days = Array.from({ length: period }, (_, i) => dayKey(new Date(Date.now() - (period - 1 - i) * DAY_MS)));
+    } else {
+      // 전체: 가장 오래된 기록부터 오늘까지 (그래프는 최근 90일까지만)
+      const firsts = [...submissions.map(subDay).filter(Boolean), ...usageDays.map((u) => u.id)].sort();
+      const first = firsts[0] || today;
+      const span = Math.min(90, Math.round((Date.parse(today) - Date.parse(first)) / DAY_MS) + 1);
+      days = Array.from({ length: Math.max(1, span) }, (_, i) => dayKey(new Date(Date.now() - (span - 1 - i) * DAY_MS)));
+    }
+    const from = period ? days[0] : "0000-00-00";
+    const inPeriod = (k) => k && k >= from && k <= today;
+
+    const subs = submissions.filter((x) => examOf(lessonMap[x.lessonId]) === exam && inPeriod(subDay(x)));
+    const usage = usageDays.filter((u) => inPeriod(u.id));
+
+    const students = new Set(subs.map(studentKeyOf));
+    const scores = subs.map((x) => Number(x.aiFeedback?.score)).filter((n) => !Number.isNaN(n));
+    const visits = usage.reduce((a, u) => a + (Number(u.visits) || 0), 0);
+
+    const gradedByDay = {};
+    for (const x of subs) gradedByDay[subDay(x)] = (gradedByDay[subDay(x)] || 0) + 1;
+    const visitsByDay = Object.fromEntries(usage.map((u) => [u.id, Number(u.visits) || 0]));
+    const mkDays = (map) => days.map((k) => ({ key: k, value: map[k] || 0, ...dayLabels(k) }));
+
+    // 수업별: 공부한 학생 수, 채점 수, 평균 점수, 연 횟수
+    const opens = {};
+    for (const u of usage) for (const [id, n] of Object.entries(u.lessonOpens || {})) opens[id] = (opens[id] || 0) + (Number(n) || 0);
+    const byLesson = {};
+    for (const x of subs) {
+      const b = (byLesson[x.lessonId] ||= { students: new Set(), count: 0, sum: 0, n: 0 });
+      b.students.add(studentKeyOf(x));
+      b.count++;
+      const sc = Number(x.aiFeedback?.score);
+      if (!Number.isNaN(sc)) {
+        b.sum += sc;
+        b.n++;
+      }
+    }
+    const lessonRows = Object.entries(byLesson)
+      .map(([id, b]) => ({
+        key: id,
+        label: lessonMap[id]?.title || "(지운 수업)",
+        value: b.students.size,
+        sub: `채점 ${b.count}문제 · 평균 ${b.n ? (b.sum / b.n).toFixed(1) : "-"}점${opens[id] ? ` · 연 횟수 ${opens[id]}` : ""}`,
+        href: lessonMap[id] ? `/admin/lessons/${id}` : null,
+        count: b.count,
+      }))
+      .sort((a, b) => b.value - a.value || b.count - a.count);
+
+    // 지문 분석: 연 횟수 (지금 시험의 지문만)
+    const pOpens = {};
+    for (const u of usage) for (const [id, n] of Object.entries(u.passageOpens || {})) pOpens[id] = (pOpens[id] || 0) + (Number(n) || 0);
+    const passageRows = Object.entries(pOpens)
+      .filter(([id]) => (passageMap[id] ? examOf(passageMap[id]) === exam : exam === "midterm"))
+      .map(([id, n]) => ({ key: id, label: passageMap[id]?.title || "(지운 지문)", value: n }))
+      .sort((a, b) => b.value - a.value);
+
+    // 유형별 정답률
+    const rates = TYPE_LABELS.map((t) => {
+      const list = subs.filter((x) => (lessonMap[x.lessonId]?.category || "general") === t.key);
+      return { ...t, total: list.length, correct: list.filter((x) => x.aiFeedback?.isCorrect === true).length };
+    });
+
+    return {
+      tiles: [
+        { label: "방문 수", value: visits.toLocaleString(), note: "시험 구분 없이 전체" },
+        { label: "공부한 학생", value: `${students.size.toLocaleString()}명` },
+        { label: "채점한 문제", value: subs.length.toLocaleString() },
+        { label: "평균 점수", value: scores.length ? `${(scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1)}점` : "-" },
+      ],
+      visitDays: mkDays(visitsByDay),
+      gradedDays: mkDays(gradedByDay),
+      lessonRows,
+      passageRows,
+      rates,
+      capped: !period && days.length >= 90,
+    };
+  }, [submissions, usageDays, lessonMap, passageMap, exam, period]);
+
   if (user === undefined) {
     return (
       <div className="page">
@@ -138,11 +266,57 @@ export default function AllSubmissions() {
     <div className="page">
       <AdminTopbar exam={exam} onExamChange={setExam} />
 
-      <h1 style={{ marginBottom: 20 }}>
-        <span className="hero-exam">{examLabel(exam)}</span> · 제출 현황
+      <h1 style={{ marginBottom: 16 }}>
+        <span className="hero-exam">{examLabel(exam)}</span> · 사용 현황
       </h1>
 
       {loadError && <p className="error-text">{loadError}</p>}
+
+      {loading ? (
+        <LoadingDots />
+      ) : (
+        <div className="fade-in">
+          <div className="uc-periods" role="tablist" aria-label="기간">
+            {PERIODS.map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                role="tab"
+                aria-selected={period === p.key}
+                className={period === p.key ? "active" : ""}
+                onClick={() => setPeriod(p.key)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          {usageError && <p className="error-text" style={{ marginBottom: 12 }}>{usageError}</p>}
+          <StatTiles items={stats.tiles} />
+          <div className="uc-grid">
+            <DayColumns title="날짜별 방문 수" days={stats.visitDays} unit="번" />
+            <DayColumns title="날짜별 채점한 문제" days={stats.gradedDays} unit="문제" />
+          </div>
+          {stats.capped && <p className="muted" style={{ margin: "-8px 0 16px" }}>그래프는 최근 90일만 보여요. 위 숫자는 전체 기간이에요.</p>}
+          <RankBars
+            title="많이 공부한 수업"
+            note="막대 = 공부한 학생 수 · 누르면 학생별 기록"
+            rows={stats.lessonRows}
+            unit="명"
+            empty="이 기간에 채점받은 수업이 없어요."
+          />
+          <RankBars
+            title="많이 본 지문 (지문 분석)"
+            note="화이트보드로 연 횟수"
+            rows={stats.passageRows}
+            unit="번"
+            empty="이 기간에 연 지문이 없어요. (지문 분석 기록은 이 기능을 넣은 날부터 쌓여요)"
+          />
+          <RateBars title="유형별 정답률" rows={stats.rates} />
+        </div>
+      )}
+
+      <details className="uc-details">
+        <summary>개별 제출 기록 보기 ({filteredSubmissions.length}건)</summary>
 
       <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
         <input
@@ -339,6 +513,7 @@ export default function AllSubmissions() {
           )}
         </div>
       )}
+      </details>
     </div>
   );
 }
