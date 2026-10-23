@@ -25,8 +25,9 @@ Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니�
 - `settings/ai`: provider, enableThinking, gradingMode(strict|lenient)
 - `settings/site`: termLabel(홈 제목 학기 이름, 기본 "2학기")
 - 기기 설정(localStorage `site:prefs`): notesEnabled, notesPenMode, exam(맨 위 시험 스위치)
+- `usageDaily/{YYYY-MM-DD}`(한국 날짜): visits, lessonOpens{수업id: 횟수}, passageOpens{지문id: 횟수} — 사용 현황 그래프용, 숫자만(lib/usage.js)
 - `passages`: 지문 즐겨찾기 title, content, `exam`(수업과 같은 규칙, 없으면 중간고사), order, createdAt
-- 규칙: lessons 읽기 공개/쓰기 인증, submissions 생성 공개/나머지 인증, settings 읽기 공개/쓰기 인증, passages 인증만.
+- 규칙: lessons 읽기 공개/쓰기 인증, submissions 생성 공개/나머지 인증, settings 읽기 공개/쓰기 인증, passages 읽기 공개/쓰기 인증, usageDaily 생성·수정 공개(필드 3개만)/읽기 인증.
 
 ## 주요 파일
 - `components/LessonForm.js`: 수업 생성/수정 공용 폼 + AI 문제 생성(요청사항 입력란 포함). AI 응답은 `asArray/asString/asStringArray`로 타입 검사.

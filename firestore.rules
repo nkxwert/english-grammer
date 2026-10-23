@@ -22,6 +22,13 @@ service cloud.firestore {
       allow write: if request.auth != null;
     }
 
+    // 사이트 사용량(날짜별 숫자만): 학생 화면이 로그인 없이 숫자를 늘리고, 관리자만 읽기
+    match /usageDaily/{day} {
+      allow read, delete: if request.auth != null;
+      allow create, update: if day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.keys().hasOnly(['visits', 'lessonOpens', 'passageOpens']);
+    }
+
     // 지문 즐겨찾기: 학생 "지문 분석하기"에서 지문을 골라 보므로 읽기는 공개,
     // 추가/수정/삭제는 로그인한 관리자만 가능합니다.
     match /passages/{passageId} {
