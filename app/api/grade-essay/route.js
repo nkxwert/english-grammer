@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { callAI } from "@/lib/aiClient";
 import { checkHardConstraints } from "@/lib/blankRules";
 import { parseAiJson, normalizeFeedback } from "@/lib/aiJson";
@@ -95,6 +96,8 @@ ${korean ? "- 우리말의 의미를 정확히 전달했는가\n" : ""}- "글에
 }
 
 export async function POST(request) {
+  const blocked = rateLimit(request);
+  if (blocked) return blocked;
   try {
     const body = await request.json();
     const { type } = body;

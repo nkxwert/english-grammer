@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/serverAuth";
 import { callAI } from "@/lib/aiClient";
 import { parseAiJson } from "@/lib/aiJson";
 
@@ -7,6 +8,8 @@ export const maxDuration = 60;
 // 관리자가 "단어 넣기" 문제를 만들 때, 특정 단어를 문맥 속 형태(예: bought)에서
 // 사전형/원형(예: buy)으로 자동 제안해주는 아주 가벼운 엔드포인트입니다.
 export async function POST(request) {
+  const blocked = await requireAdmin(request);
+  if (blocked) return blocked;
   try {
     const { word, sentence } = await request.json();
 
@@ -26,7 +29,7 @@ export async function POST(request) {
 
     const userPrompt = `문장: ${sentence}\n단어: ${word}`;
 
-    const rawText = await callAI(systemPrompt, userPrompt, { maxTokens: 50 });
+    const rawText = await callAI(systemPrompt, userPrompt, { purpose: "generate", maxTokens: 50 });
     const parsed = parseAiJson(rawText);
     if (!parsed) return NextResponse.json({ baseForm: word });
 

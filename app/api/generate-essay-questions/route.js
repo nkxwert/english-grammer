@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/serverAuth";
 import { callAI } from "@/lib/aiClient";
 import { parseAiJson } from "@/lib/aiJson";
 
@@ -8,6 +9,8 @@ import { parseAiJson } from "@/lib/aiJson";
 export const maxDuration = 60;
 
 export async function POST(request) {
+  const blocked = await requireAdmin(request);
+  if (blocked) return blocked;
   try {
     const { passages, summaryCount, findWordCount, conditionCount, customInstruction } = await request.json();
 
@@ -135,7 +138,7 @@ ${cCount}개 만드세요. 개수가 0인 유형은 빈 배열 []로 응답하�
     const perItemTokens = avgPassageTokens + 250; // 조건/보기/빈칸 등 부가 필드 몫
     const maxTokens = Math.min(8000, totalCount * perItemTokens + 600);
 
-    const rawText = await callAI(systemPrompt, userPrompt, { maxTokens });
+    const rawText = await callAI(systemPrompt, userPrompt, { purpose: "generate", maxTokens });
 
     const parsed = parseAiJson(rawText);
     if (!parsed) {

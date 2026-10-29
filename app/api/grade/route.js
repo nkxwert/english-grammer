@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { callAI, getAiSettings } from "@/lib/aiClient";
 import { GRAMMAR_CATEGORIES } from "@/lib/grammarCategories";
 import { parseAiJson, normalizeFeedback } from "@/lib/aiJson";
@@ -6,6 +7,8 @@ import { parseAiJson, normalizeFeedback } from "@/lib/aiJson";
 export const maxDuration = 60;
 
 export async function POST(request) {
+  const blocked = rateLimit(request);
+  if (blocked) return blocked;
   try {
     const body = await request.json();
     const { korean, modelAnswer, grammarCategory, grammarDetail } = body;

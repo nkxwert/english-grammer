@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { adminFetch } from "@/lib/adminFetch";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 import BlankQuestionEditor, { tokenizeForBlanks } from "@/components/BlankQuestionEditor";
 import GrammarErrorEditor from "@/components/GrammarErrorEditor";
@@ -266,7 +267,7 @@ export default function LessonForm({
     }
     setTranslateGenerating(true);
     try {
-      const res = await fetch("/api/generate-translation", {
+      const res = await adminFetch("/api/generate-translation", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ passage: bodyText, customInstruction: translateInstruction }),
@@ -459,7 +460,7 @@ export default function LessonForm({
 
     setGenerating(true);
     try {
-      const res = await fetch("/api/generate-questions", {
+      const res = await adminFetch("/api/generate-questions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -612,7 +613,7 @@ export default function LessonForm({
 
     setEssayGenerating(true);
     try {
-      const res = await fetch("/api/generate-essay-questions", {
+      const res = await adminFetch("/api/generate-essay-questions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
