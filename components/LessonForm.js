@@ -15,6 +15,7 @@ import SummaryQuestionEditor, {
 import FindWordQuestionEditor from "@/components/FindWordQuestionEditor";
 import ConditionEssayQuestionEditor from "@/components/ConditionEssayQuestionEditor";
 import UnderlineQuestionEditor, { UNDERLINE_COUNT, syncMarks } from "@/components/UnderlineQuestionEditor";
+import { splitUnderline } from "@/lib/markedText";
 import DialogueQuestionEditor, { syncDialogueBlanks } from "@/components/DialogueQuestionEditor";
 import { DEFAULT_NEW_EXAM, EXAM_TERMS, ExamContext } from "@/lib/examTerm";
 
@@ -59,6 +60,13 @@ const makeEmptySummaryQuestion = () => ({
   blanksMeta: {},
 });
 const makeEmptyFindWordQuestion = () => ({ id: crypto.randomUUID(), passage: "", tokens: [] });
+// 대화문 길이 (AI로 만들 때). custom이면 선생님이 줄 수·빈칸 수를 직접 정함
+const DIALOGUE_LENGTHS = {
+  short: { minLines: 6, maxLines: 8, blanks: 2 },
+  medium: { minLines: 10, maxLines: 14, blanks: 3 },
+  long: { minLines: 16, maxLines: 20, blanks: 4 },
+};
+
 const makeEmptyConditionQuestion = () => ({
   id: crypto.randomUUID(),
   before: "",
@@ -254,6 +262,8 @@ export default function LessonForm({
   const [underlineGenError, setUnderlineGenError] = useState("");
   const [dialogueQuestions, setDialogueQuestions] = useState(initialDialogueQuestions || []);
   const [dialogueCount, setDialogueCount] = useState(1);
+  const [dialogueLength, setDialogueLength] = useState("medium"); // short | medium | long | custom
+  const [dialogueCustom, setDialogueCustom] = useState({ minLines: 10, maxLines: 14, blanks: 3 });
   const [dialoguePassageIndex, setDialoguePassageIndex] = useState(0);
   const [dialogueGenerating, setDialogueGenerating] = useState(false);
   const [dialogueGenError, setDialogueGenError] = useState("");
@@ -317,7 +327,12 @@ export default function LessonForm({
         await adminFetch("/api/generate-dialogue", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ passage, count: dialogueCount, customInstruction: essayCustomInstruction }),
+          body: JSON.stringify({
+            passage,
+            count: dialogueCount,
+            customInstruction: essayCustomInstruction,
+            ...(DIALOGUE_LENGTHS[dialogueLength] || dialogueCustom),
+          }),
         })
       );
       const made = asArray(data.questions).map((q) => {
@@ -842,11 +857,18 @@ export default function LessonForm({
     for (const [i, q] of underlineQuestions.entries()) {
       const text = q.text.trim();
       if (!text) continue;
-      const marks = syncMarks(text, q.marks).map((m) => ({ wrong: !!m.wrong, fix: m.wrong ? m.fix.trim() : "", note: m.note.trim() }));
+      const shown = splitUnderline(text).filter((p) => p.type === "mark").map((p) => p.value);
+      const marks = syncMarks(text, q.marks).map((m, k) => {
+        if (!m.wrong) return { wrong: false, wrongPart: "", fix: "", fixSentence: "", note: m.note.trim() };
+        const wrongPart = m.wrongPart.trim();
+        const fix = m.fix.trim();
+        const auto = wrongPart && fix ? shown[k].replace(wrongPart, fix) : "";
+        return { wrong: true, wrongPart, fix, fixSentence: m.fixSentence.trim() || auto, note: m.note.trim() };
+      });
       const wrong = marks.filter((m) => m.wrong);
       if (marks.length !== UNDERLINE_COUNT) return { error: `밑줄 문제 ${i + 1}번: 밑줄이 ${UNDERLINE_COUNT}개여야 해요 (지금 ${marks.length}개).` };
-      if (wrong.length < 1 || wrong.length > 2) return { error: `밑줄 문제 ${i + 1}번: 틀린 곳을 1~2개 골라 주세요.` };
-      if (wrong.some((m) => !m.fix)) return { error: `밑줄 문제 ${i + 1}번: 틀린 곳의 바른 표현을 적어 주세요.` };
+      if (wrong.length < 1 || wrong.length > 2) return { error: `밑줄 문제 ${i + 1}번: 틀린 문장을 1~2개 골라 주세요.` };
+      if (wrong.some((m) => !m.fix)) return { error: `밑줄 문제 ${i + 1}번: 틀린 문장의 바른 표현을 적어 주세요.` };
       out.push({ id: q.id, text, marks });
     }
     return { list: out };
@@ -1467,10 +1489,10 @@ export default function LessonForm({
             + 어법 오류 고치기 문제 추가
           </button>
 
-          <h3 style={{ marginTop: 24 }}>밑줄 친 부분 중 틀린 것 고르기 (선택)</h3>
+          <h3 style={{ marginTop: 24 }}>밑줄 친 문장 중 틀린 것 고르기 (선택)</h3>
           <div className="card" style={{ background: "var(--paper)", marginBottom: 12 }}>
             <p className="muted" style={{ marginBottom: 10 }}>
-              수업 본문으로 밑줄 5곳 중 어법상 틀린 곳(1~2개)이 있는 문제를 AI가 만들어요. 학생은 틀린 번호를 고르고, AI 없이 바로 채점돼요. 위 &quot;요청사항&quot;도 함께 반영돼요.
+              수업 본문 전체에서 문장 5개에 밑줄을 긋고 그중 1~2개를 어법상 틀리게 바꾼 문제를 AI가 만들어요. 학생은 틀린 문장 번호를 고르고, AI 없이 바로 채점돼요. 직접 만들 땐 &quot;+ 밑줄 문제 추가&quot; 뒤 문장을 눌러 고르세요. 위 &quot;요청사항&quot;도 함께 반영돼요.
             </p>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
               <label style={{ margin: 0 }}>
@@ -1478,7 +1500,7 @@ export default function LessonForm({
                 <input type="number" min={1} max={5} value={underlineCount} onChange={(e) => setUnderlineCount(e.target.value)} style={{ width: 90 }} />
               </label>
               <label style={{ margin: 0 }}>
-                그중 틀린 곳 2개짜리
+                그중 틀린 문장 2개짜리
                 <input type="number" min={0} max={5} value={underlineTwoWrong} onChange={(e) => setUnderlineTwoWrong(e.target.value)} style={{ width: 90 }} />
               </label>
               <button type="button" className="btn btn-accent" onClick={handleGenerateUnderline} disabled={underlineGenerating}>
@@ -1495,6 +1517,7 @@ export default function LessonForm({
               key={q.id}
               question={q}
               index={i}
+              bodyText={bodyText}
               onChange={(patch) => updateListItem(setUnderlineQuestions, q.id, patch)}
               onRemove={() => setUnderlineQuestions((prev) => prev.filter((x) => x.id !== q.id))}
             />
@@ -1502,7 +1525,7 @@ export default function LessonForm({
           <button
             type="button"
             className="btn btn-outline"
-            onClick={() => setUnderlineQuestions((prev) => [...prev, { id: crypto.randomUUID(), text: "", marks: [] }])}
+            onClick={() => setUnderlineQuestions((prev) => [...prev, { id: crypto.randomUUID(), text: bodyText, marks: [] }])}
           >
             + 밑줄 문제 추가
           </button>
@@ -1664,6 +1687,50 @@ export default function LessonForm({
                   ))}
                 </select>
               </label>
+              <label style={{ margin: 0 }}>
+                대화문 길이
+                <select value={dialogueLength} onChange={(e) => setDialogueLength(e.target.value)}>
+                  <option value="short">짧게 (6~8줄, 빈칸 2개)</option>
+                  <option value="medium">보통 (10~14줄, 빈칸 3개)</option>
+                  <option value="long">길게 (16~20줄, 빈칸 4개)</option>
+                  <option value="custom">직접 정하기</option>
+                </select>
+              </label>
+              {dialogueLength === "custom" && (
+                <>
+                  <label style={{ margin: 0 }}>
+                    줄 수 (최소~최대)
+                    <span style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                      <input
+                        type="number"
+                        min={2}
+                        value={dialogueCustom.minLines}
+                        onChange={(e) => setDialogueCustom((c) => ({ ...c, minLines: e.target.value }))}
+                        style={{ width: 80 }}
+                      />
+                      ~
+                      <input
+                        type="number"
+                        min={2}
+                        value={dialogueCustom.maxLines}
+                        onChange={(e) => setDialogueCustom((c) => ({ ...c, maxLines: e.target.value }))}
+                        style={{ width: 80 }}
+                      />
+                    </span>
+                  </label>
+                  <label style={{ margin: 0 }}>
+                    빈칸 수
+                    <input
+                      type="number"
+                      min={1}
+                      max={8}
+                      value={dialogueCustom.blanks}
+                      onChange={(e) => setDialogueCustom((c) => ({ ...c, blanks: e.target.value }))}
+                      style={{ width: 80 }}
+                    />
+                  </label>
+                </>
+              )}
               <label style={{ margin: 0 }}>
                 만들 개수
                 <input type="number" min={1} max={3} value={dialogueCount} onChange={(e) => setDialogueCount(e.target.value)} style={{ width: 90 }} />

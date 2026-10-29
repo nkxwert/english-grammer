@@ -2564,6 +2564,88 @@ th {
   min-width: 160px;
 }
 
+.ul-fixed {
+  margin-top: 2px;
+}
+
+.ul-fixed-label {
+  display: inline-block;
+  margin-right: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.ul-note {
+  margin-top: 2px;
+}
+
+.ul-notes li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.ul-notes li:last-child {
+  border-bottom: none;
+}
+
+/* 밑줄 문제 편집: 문장을 눌러 밑줄 켜고 끄기 */
+.ul-pick {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-raised);
+  line-height: 1.9;
+}
+
+.ul-sent {
+  display: inline;
+  padding: 1px 2px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ul-sent:hover {
+  background: var(--accent-soft);
+}
+
+.ul-sent.on {
+  background: var(--accent-soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ul-edit-mark {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper-raised);
+}
+
+.ul-edit-mark label {
+  font-size: 13px;
+}
+
+.ul-edit-mark-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.ul-edit-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  margin-top: 6px;
+}
+
 /* ---- 지문 + 대화문 빈칸 ---- */
 .dl-passage {
   margin-bottom: 12px;
