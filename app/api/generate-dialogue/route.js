@@ -16,14 +16,23 @@ export async function POST(request) {
     const passage = String(body.passage || "").trim().slice(0, 6000);
     const count = Math.max(1, Math.min(3, Math.round(Number(body.count) || 1)));
     const customInstruction = String(body.customInstruction || "").trim().slice(0, 500);
+    // 대화문 길이: 줄 수 2~40, 빈칸 1~8 (기본 10~14줄, 빈칸 3개)
+    const clampInt = (v, lo, hi, def) => {
+      const n = Math.round(Number(v));
+      return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : def;
+    };
+    const minLines = clampInt(body.minLines, 2, 40, 10);
+    const maxLines = Math.max(minLines, clampInt(body.maxLines, 2, 40, 14));
+    const blankCount = clampInt(body.blanks, 1, 8, 3);
     if (!passage) return NextResponse.json({ error: "지문을 먼저 입력해 주세요." }, { status: 400 });
 
     const systemPrompt = `당신은 한국 고등학교 1학년 영어 내신 논술형(서술형) 문제를 만드는 선생님입니다.
 유형: 영어 지문과, 그 지문 내용을 두고 W(여자)와 M(남자)이 나누는 대화문을 주고, 빈칸 (A), (B)…에 들어갈 말을 <조건>에 맞게 영작하게 합니다.
 
 규칙:
-- 대화문은 6~10줄, 한 줄에 "W: ..." 또는 "M: ..."로 시작. 지문의 핵심 내용을 자연스럽게 이야기하게 하세요.
-- 빈칸은 문제마다 2~3개. 대부분 대화문 안에 (A)처럼 넣고, 필요하면 1개는 지문 안에 둘 수 있어요.
+- 대화문은 ${minLines}~${maxLines}줄, 한 줄에 "W: ..." 또는 "M: ..."로 시작. 지문의 핵심 내용을 자연스럽게 이야기하게 하세요.
+  대화가 길면 한 사람이 묻고 다른 사람이 지문 내용을 자세히 설명하거나, 의견·예시를 주고받으며 지문의 여러 부분을 차례로 다루세요.
+- 빈칸은 문제마다 정확히 ${blankCount}개. 대부분 대화문 안에 (A)처럼 넣고, 필요하면 1개는 지문 안에 둘 수 있어요. 빈칸은 대화 전체에 고르게 흩어 두세요.
   - 대화문 빈칸: dialogue 텍스트 안에 바로 "(A)"를 쓰세요.
   - 지문 빈칸: passageTarget에 지문에서 빈칸으로 바꿀 부분을 원문 그대로(정확히 같은 글자) 적으세요. 대화문 빈칸이면 passageTarget은 빈 문자열.
 - 빈칸마다 조건:
@@ -43,7 +52,7 @@ export async function POST(request) {
 지문:
 ${passage}`;
 
-    const rawText = await callAI(systemPrompt, userPrompt, { purpose: "generate", maxTokens: 2000 * count + 400 });
+    const rawText = await callAI(systemPrompt, userPrompt, { purpose: "generate", maxTokens: count * (maxLines * 70 + blankCount * 250) + 600 });
     const data = parseAiJson(rawText);
     const list = Array.isArray(data?.questions) ? data.questions : null;
     if (!list) {

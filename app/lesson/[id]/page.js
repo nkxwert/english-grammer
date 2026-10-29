@@ -26,7 +26,7 @@ import { copyText } from "@/lib/copyText";
 import { reportContext, reportError } from "@/lib/reportError";
 import { trackUsage } from "@/lib/usage";
 import { TranslationSentence, TranslationSummary } from "@/components/TranslationPlay";
-import UnderlineQuestionPlay, { gradeUnderline, markTexts, parsePicks, wrongIndexes } from "@/components/UnderlineQuestionPlay";
+import UnderlineQuestionPlay, { gradeUnderline, markTexts, parsePicks, underlineUnit, wrongIndexes } from "@/components/UnderlineQuestionPlay";
 import DialogueQuestionPlay from "@/components/DialogueQuestionPlay";
 import { buildRuleLines } from "@/lib/blankRules";
 import { clearLessonDraft, draftHasWork, draftSummary, formatSavedAt, loadLessonDraft, pruneLessonDrafts, saveLessonDraft } from "@/lib/lessonDraft";
@@ -1006,13 +1006,13 @@ export default function LessonPractice() {
 
           {underlineQuestions.length > 0 && (
             <div className="section">
-              <h3>밑줄 친 부분 중 틀린 것 고르기</h3>
+              <h3>밑줄 친 문장 중 틀린 것 고르기</h3>
               {underlineQuestions.map((q, idx) => {
                 const need = wrongIndexes(q).length || 1;
                 return (
                   <div key={q.id} className="card">
                     <p style={{ fontWeight: 500, marginBottom: 12 }}>
-                      {idx + 1}. 다음 밑줄 친 부분 중, 어법상 틀린 것을 {need === 1 ? "고르시오" : `${need}개 고르시오`}.
+                      {idx + 1}. 다음 글의 밑줄 친 {underlineUnit(q)} 중, 어법상 틀린 것을 {need === 1 ? "고르시오" : `${need}개 고르시오`}.
                     </p>
                     <UnderlineQuestionPlay
                       question={q}

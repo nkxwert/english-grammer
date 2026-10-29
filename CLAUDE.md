@@ -17,7 +17,7 @@ Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니�
 
 ## 데이터 구조 (Firestore)
 - `lessons`: `category`("general"|"essay"|"translate"), `exam`("final"|"midterm", 없으면 중간고사로 취급, 새 수업 기본 final), `title`, `bodyText`, `order`(드래그 순서, 새 수업은 `-Date.now()`로 맨 위), `hidden`, `createdAt`
-  - general: `grammarPoints`(영작), `orderQuestions`, `blankQuestions`, `grammarErrorQuestions`, `showTransformHint`, `underlineQuestions`(밑줄 5곳 틀린 것 고르기: text의 [[ ]], marks[]{wrong,fix,note})
+  - general: `grammarPoints`(영작), `orderQuestions`, `blankQuestions`, `grammarErrorQuestions`, `showTransformHint`, `underlineQuestions`(지문 속 밑줄 문장 5개 중 틀린 것 고르기: text의 [[ ]], marks[]{wrong,wrongPart,fix,fixSentence,note})
   - translate(전 지문 영작): `bodyText`(영어 원문), `translateSentences[]`({id, english, korean})
   - essay: `dialogueQuestions`(지문+대화문 빈칸: passage, dialogue, blanks[]{id,marker,answer,source,allowInflection,minWords,maxWords,startsWith,wordBank,wordBankRequireAll,conditions}), `essayPassages[]`, `summaryQuestions`(layout paragraph|table, passage2, 빈칸 parts에 minWords/maxWords/startsWith/wordBank/wordBankRequireAll/korean/answerLine), `findWordQuestions`, `conditionQuestions`
   - 문제 id는 저장 시 유지됨(예전 gp0 형식 + 새 UUID 혼재). 제출 기록과 연결되므로 바꾸지 말 것.

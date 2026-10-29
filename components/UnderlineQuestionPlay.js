@@ -1,6 +1,6 @@
 "use client";
 
-import { CIRCLED, splitUnderline } from "@/lib/markedText";
+import { CIRCLED, sentenceMarks, splitUnderline } from "@/lib/markedText";
 
 // 밑줄 친 5곳 중 어법상 틀린 것 고르기 (틀린 곳 1~2개, AI 없이 바로 채점)
 export function wrongIndexes(q) {
@@ -10,6 +10,17 @@ export function wrongIndexes(q) {
 // 밑줄 친 글자들 (문제 텍스트의 [[ ]] 안)
 export function markTexts(q) {
   return splitUnderline(q.text).filter((p) => p.type === "mark").map((p) => p.value);
+}
+
+// 밑줄이 모두 문장 전체면 "문장", 아니면 "부분"
+export function underlineUnit(q) {
+  const n = markTexts(q).length;
+  return n > 0 && sentenceMarks(q.text).filter((x) => x.marked).length === n ? "문장" : "부분";
+}
+
+// "are → is" (틀린 부분을 적지 않았으면 밑줄 글 → 바른 표현)
+function fixLabel(text, m) {
+  return `${m.wrongPart || text || ""} → ${m.fix || "?"}`;
 }
 
 export function parsePicks(value) {
@@ -28,7 +39,7 @@ export function gradeUnderline(q, value) {
   const isCorrect = hit === wrong.length && miss === 0;
   const score = isCorrect ? 10 : wrong.length === 2 && hit === 1 && miss <= 1 ? 5 : 0;
   const texts = markTexts(q);
-  const fixes = wrong.map((i) => `${CIRCLED[i]} ${texts[i] || ""} → ${q.marks[i].fix || "?"}`).join(", ");
+  const fixes = wrong.map((i) => `${CIRCLED[i]} ${fixLabel(texts[i], q.marks[i])}`).join(", ");
   return {
     score,
     isCorrect,
@@ -100,16 +111,20 @@ export default function UnderlineQuestionPlay({ question, value, onChange, disab
           <ul className="ul-notes">
             {(question.marks || []).map((m, i) => (
               <li key={i} className={m.wrong ? "wrong" : ""}>
-                <b>{CIRCLED[i]}</b> {texts[i]}
+                <b>{CIRCLED[i]}</b>{" "}
                 {m.wrong ? (
                   <>
-                    {" "}
-                    → <b>{m.fix}</b> <span className="ul-tag">틀림</span>
+                    <span className="ul-tag">틀림</span> <s>{m.wrongPart || texts[i]}</s> → <b>{m.fix}</b>
+                    {m.fixSentence && (
+                      <div className="ul-fixed">
+                        <span className="ul-fixed-label">고친 문장</span> {m.fixSentence}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <span className="ul-tag ok">맞음</span>
                 )}
-                {m.note && <span className="muted"> {m.note}</span>}
+                {m.note && <div className="muted ul-note">{m.note}</div>}
               </li>
             ))}
           </ul>
