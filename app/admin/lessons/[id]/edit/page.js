@@ -197,6 +197,8 @@ export default function EditLesson() {
         initialFindWordQuestions={initialFindWordQuestions}
         initialConditionQuestions={initialConditionQuestions}
         initialEssayPassages={initialEssayPassages}
+        initialUnderlineQuestions={lesson.underlineQuestions}
+        initialDialogueQuestions={lesson.dialogueQuestions}
         initialTranslateSentences={(lesson.translateSentences || []).map((x) => ({
           id: x.id || crypto.randomUUID(),
           english: String(x.english || ""),

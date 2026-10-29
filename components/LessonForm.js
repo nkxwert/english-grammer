@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { adminFetch } from "@/lib/adminFetch";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 import BlankQuestionEditor, { tokenizeForBlanks } from "@/components/BlankQuestionEditor";
 import GrammarErrorEditor from "@/components/GrammarErrorEditor";
@@ -13,6 +14,8 @@ import SummaryQuestionEditor, {
 } from "@/components/SummaryQuestionEditor";
 import FindWordQuestionEditor from "@/components/FindWordQuestionEditor";
 import ConditionEssayQuestionEditor from "@/components/ConditionEssayQuestionEditor";
+import UnderlineQuestionEditor, { UNDERLINE_COUNT, syncMarks } from "@/components/UnderlineQuestionEditor";
+import DialogueQuestionEditor, { syncDialogueBlanks } from "@/components/DialogueQuestionEditor";
 import { DEFAULT_NEW_EXAM, EXAM_TERMS, ExamContext } from "@/lib/examTerm";
 
 // AI 응답은 형태가 살짝 어긋나서 오는 경우가 있어서(필드 누락, 배열이어야 할
@@ -194,6 +197,8 @@ export default function LessonForm({
   initialConditionQuestions = null,
   initialEssayPassages = null,
   initialTranslateSentences = null,
+  initialUnderlineQuestions = null,
+  initialDialogueQuestions = null,
   onSave,
   saving = false,
   saveError = "",
@@ -241,6 +246,94 @@ export default function LessonForm({
   const [essayGenerating, setEssayGenerating] = useState(false);
   const [essayGenError, setEssayGenError] = useState("");
 
+  // ---- 밑줄 틀린 곳 고르기 (일반) / 대화문 빈칸 (논술형) ----
+  const [underlineQuestions, setUnderlineQuestions] = useState(initialUnderlineQuestions || []);
+  const [underlineCount, setUnderlineCount] = useState(2);
+  const [underlineTwoWrong, setUnderlineTwoWrong] = useState(0);
+  const [underlineGenerating, setUnderlineGenerating] = useState(false);
+  const [underlineGenError, setUnderlineGenError] = useState("");
+  const [dialogueQuestions, setDialogueQuestions] = useState(initialDialogueQuestions || []);
+  const [dialogueCount, setDialogueCount] = useState(1);
+  const [dialoguePassageIndex, setDialoguePassageIndex] = useState(0);
+  const [dialogueGenerating, setDialogueGenerating] = useState(false);
+  const [dialogueGenError, setDialogueGenError] = useState("");
+
+  function updateListItem(setter, id, patch) {
+    setter((prev) => prev.map((q) => (q.id === id ? { ...q, ...patch } : q)));
+  }
+
+  // AI 응답을 읽기 (실패 이유를 문구로)
+  async function readGenResponse(res) {
+    let data;
+    try {
+      data = await res.json();
+    } catch {
+      throw new Error(`요청이 너무 오래 걸려서 응답을 받지 못했어요 (상태 코드 ${res.status}). 개수를 줄여서 다시 시도해 보세요.`);
+    }
+    if (!res.ok || data.error) {
+      const extra = data.detail || data.raw;
+      throw new Error(extra ? `${data.error} — 서버 응답: ${String(extra).slice(0, 300)}` : data.error || "만드는 중 오류가 발생했습니다.");
+    }
+    return data;
+  }
+
+  async function handleGenerateUnderline() {
+    setUnderlineGenError("");
+    if (!bodyText.trim()) {
+      setUnderlineGenError("먼저 수업 본문을 넣어 주세요.");
+      return;
+    }
+    setUnderlineGenerating(true);
+    try {
+      const data = await readGenResponse(
+        await adminFetch("/api/generate-underline", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ passage: bodyText, count: underlineCount, twoWrongCount: underlineTwoWrong, customInstruction }),
+        })
+      );
+      const made = asArray(data.questions).map((q) => {
+        const text = asString(q?.text);
+        return { id: crypto.randomUUID(), text, marks: syncMarks(text, asArray(q?.marks)) };
+      });
+      setUnderlineQuestions((prev) => [...prev, ...made]);
+    } catch (err) {
+      setUnderlineGenError(err.message);
+    } finally {
+      setUnderlineGenerating(false);
+    }
+  }
+
+  async function handleGenerateDialogue() {
+    setDialogueGenError("");
+    const passage = (essayPassages[dialoguePassageIndex] || "").trim();
+    if (!passage) {
+      setDialogueGenError("먼저 위 지문 목록에 지문을 넣어 주세요.");
+      return;
+    }
+    setDialogueGenerating(true);
+    try {
+      const data = await readGenResponse(
+        await adminFetch("/api/generate-dialogue", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ passage, count: dialogueCount, customInstruction: essayCustomInstruction }),
+        })
+      );
+      const made = asArray(data.questions).map((q) => {
+        const dialogue = asString(q?.dialogue);
+        const qPassage = asString(q?.passage);
+        const given = asArray(q?.blanks).map((b) => ({ ...b, id: crypto.randomUUID() }));
+        return { id: crypto.randomUUID(), passage: qPassage, dialogue, blanks: syncDialogueBlanks(dialogue, qPassage, given) };
+      });
+      setDialogueQuestions((prev) => [...prev, ...made]);
+    } catch (err) {
+      setDialogueGenError(err.message);
+    } finally {
+      setDialogueGenerating(false);
+    }
+  }
+
   // ---- 전 지문 영작 카테고리 상태 ----
   // 문장마다 { id, english(원문), korean(번역) }. id는 제출 기록과 연결되므로 저장 시 유지
   const [translateSentences, setTranslateSentences] = useState(initialTranslateSentences || []);
@@ -266,7 +359,7 @@ export default function LessonForm({
     }
     setTranslateGenerating(true);
     try {
-      const res = await fetch("/api/generate-translation", {
+      const res = await adminFetch("/api/generate-translation", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ passage: bodyText, customInstruction: translateInstruction }),
@@ -459,7 +552,7 @@ export default function LessonForm({
 
     setGenerating(true);
     try {
-      const res = await fetch("/api/generate-questions", {
+      const res = await adminFetch("/api/generate-questions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -612,7 +705,7 @@ export default function LessonForm({
 
     setEssayGenerating(true);
     try {
-      const res = await fetch("/api/generate-essay-questions", {
+      const res = await adminFetch("/api/generate-essay-questions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -743,6 +836,51 @@ export default function LessonForm({
     }
   }
 
+  // 밑줄 문제 정리: 쓴 문제는 밑줄 5개·틀린 곳 1~2개·틀린 곳의 바른 표현이 있어야 함
+  function cleanUnderlineList() {
+    const out = [];
+    for (const [i, q] of underlineQuestions.entries()) {
+      const text = q.text.trim();
+      if (!text) continue;
+      const marks = syncMarks(text, q.marks).map((m) => ({ wrong: !!m.wrong, fix: m.wrong ? m.fix.trim() : "", note: m.note.trim() }));
+      const wrong = marks.filter((m) => m.wrong);
+      if (marks.length !== UNDERLINE_COUNT) return { error: `밑줄 문제 ${i + 1}번: 밑줄이 ${UNDERLINE_COUNT}개여야 해요 (지금 ${marks.length}개).` };
+      if (wrong.length < 1 || wrong.length > 2) return { error: `밑줄 문제 ${i + 1}번: 틀린 곳을 1~2개 골라 주세요.` };
+      if (wrong.some((m) => !m.fix)) return { error: `밑줄 문제 ${i + 1}번: 틀린 곳의 바른 표현을 적어 주세요.` };
+      out.push({ id: q.id, text, marks });
+    }
+    return { list: out };
+  }
+
+  // 대화문 문제 정리: 대화문과 빈칸이 있고, 빈칸마다 모범 답안이 있어야 함
+  function cleanDialogueList() {
+    const out = [];
+    for (const [i, q] of dialogueQuestions.entries()) {
+      const dialogue = q.dialogue.trim();
+      const passage = q.passage.trim();
+      if (!dialogue && !passage) continue;
+      const blanks = syncDialogueBlanks(dialogue, passage, q.blanks).map((b) => ({
+        id: b.id,
+        marker: b.marker,
+        answer: String(b.answer || "").trim(),
+        source: ["dialogue", "passage"].includes(b.source) ? b.source : "none",
+        allowInflection: !!b.allowInflection,
+        minWords: Number(b.minWords) > 0 ? Math.round(Number(b.minWords)) : null,
+        maxWords: Number(b.maxWords) > 0 ? Math.round(Number(b.maxWords)) : null,
+        startsWith: String(b.startsWith || "").trim(),
+        wordBank: (b.wordBank || []).map((w) => String(w).trim()).filter(Boolean),
+        wordBankRequireAll: !!b.wordBankRequireAll,
+        conditions: (b.conditions || []).map((c) => String(c).trim()).filter(Boolean),
+      }));
+      if (!dialogue) return { error: `대화문 문제 ${i + 1}번: 대화문을 적어 주세요.` };
+      if (blanks.length === 0) return { error: `대화문 문제 ${i + 1}번: 대화문이나 글에 (A)처럼 빈칸을 넣어 주세요.` };
+      const noAns = blanks.find((b) => !b.answer);
+      if (noAns) return { error: `대화문 문제 ${i + 1}번: (${noAns.marker}) 빈칸의 모범 답안을 적어 주세요.` };
+      out.push({ id: q.id, passage, dialogue, blanks });
+    }
+    return { list: out };
+  }
+
   function handleSubmit(e) {
     e.preventDefault();
     setFormError("");
@@ -761,6 +899,8 @@ export default function LessonForm({
         category: "translate",
         exam,
         translateSentences: cleanSentences,
+        underlineQuestions: [],
+        dialogueQuestions: [],
         grammarPoints: [],
         blankQuestions: [],
         orderQuestions: [],
@@ -817,11 +957,16 @@ export default function LessonForm({
         return;
       }
 
+      const dl = cleanDialogueList();
+      if (dl.error) {
+        setFormError(dl.error);
+        return;
+      }
       const totalEssay =
-        cleanSummaryQuestions.length + cleanFindWordQuestions.length + cleanConditionQuestions.length;
+        cleanSummaryQuestions.length + cleanFindWordQuestions.length + cleanConditionQuestions.length + dl.list.length;
 
       if (!title.trim() || totalEssay === 0) {
-        setFormError("제목과, 세 유형 중 최소 1개의 논술형 문제가 필요합니다.");
+        setFormError("제목과, 최소 1개의 논술형 문제가 필요합니다.");
         return;
       }
 
@@ -832,6 +977,8 @@ export default function LessonForm({
         category: "essay",
         exam,
         translateSentences: [],
+        underlineQuestions: [],
+        dialogueQuestions: dl.list,
         grammarPoints: [],
         blankQuestions: [],
         orderQuestions: [],
@@ -858,10 +1005,8 @@ export default function LessonForm({
       })
       .filter((p) => p.korean && p.modelAnswer && p.grammarCategory);
 
-    if (!title.trim() || !bodyText.trim() || cleanPoints.length === 0) {
-      setFormError(
-        "제목, 본문, 그리고 최소 1개의 영작 문장(문법 카테고리 선택 포함)이 필요합니다."
-      );
+    if (!title.trim() || !bodyText.trim()) {
+      setFormError("제목과 본문이 필요합니다.");
       return;
     }
 
@@ -888,12 +1033,27 @@ export default function LessonForm({
         explanation: q.explanation.trim(),
       }));
 
+    const ul = cleanUnderlineList();
+    if (ul.error) {
+      setFormError(ul.error);
+      return;
+    }
+    if (
+      cleanPoints.length + cleanBlankQuestions.length + cleanOrderQuestions.length + cleanGrammarErrorQuestions.length + ul.list.length ===
+      0
+    ) {
+      setFormError("문제가 최소 1개 필요합니다. (영작 문장은 문법 카테고리 선택까지 해야 저장돼요)");
+      return;
+    }
+
     onSave({
       title: title.trim(),
       bodyText: bodyText.trim(),
       category: "general",
       exam,
       translateSentences: [],
+      underlineQuestions: ul.list,
+      dialogueQuestions: [],
       grammarPoints: cleanPoints,
       blankQuestions: cleanBlankQuestions,
       orderQuestions: cleanOrderQuestions,
@@ -1306,6 +1466,46 @@ export default function LessonForm({
           <button type="button" className="btn btn-outline" onClick={addGrammarErrorQuestion}>
             + 어법 오류 고치기 문제 추가
           </button>
+
+          <h3 style={{ marginTop: 24 }}>밑줄 친 부분 중 틀린 것 고르기 (선택)</h3>
+          <div className="card" style={{ background: "var(--paper)", marginBottom: 12 }}>
+            <p className="muted" style={{ marginBottom: 10 }}>
+              수업 본문으로 밑줄 5곳 중 어법상 틀린 곳(1~2개)이 있는 문제를 AI가 만들어요. 학생은 틀린 번호를 고르고, AI 없이 바로 채점돼요. 위 &quot;요청사항&quot;도 함께 반영돼요.
+            </p>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+              <label style={{ margin: 0 }}>
+                만들 개수
+                <input type="number" min={1} max={5} value={underlineCount} onChange={(e) => setUnderlineCount(e.target.value)} style={{ width: 90 }} />
+              </label>
+              <label style={{ margin: 0 }}>
+                그중 틀린 곳 2개짜리
+                <input type="number" min={0} max={5} value={underlineTwoWrong} onChange={(e) => setUnderlineTwoWrong(e.target.value)} style={{ width: 90 }} />
+              </label>
+              <button type="button" className="btn btn-accent" onClick={handleGenerateUnderline} disabled={underlineGenerating}>
+                {underlineGenerating ? "만드는 중..." : "AI로 밑줄 문제 만들기"}
+              </button>
+            </div>
+            {underlineGenError && <p className="error-text">{underlineGenError}</p>}
+          </div>
+          {underlineQuestions.length === 0 && (
+            <p className="muted" style={{ marginBottom: 12 }}>아직 추가된 문제가 없습니다.</p>
+          )}
+          {underlineQuestions.map((q, i) => (
+            <UnderlineQuestionEditor
+              key={q.id}
+              question={q}
+              index={i}
+              onChange={(patch) => updateListItem(setUnderlineQuestions, q.id, patch)}
+              onRemove={() => setUnderlineQuestions((prev) => prev.filter((x) => x.id !== q.id))}
+            />
+          ))}
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => setUnderlineQuestions((prev) => [...prev, { id: crypto.randomUUID(), text: "", marks: [] }])}
+          >
+            + 밑줄 문제 추가
+          </button>
         </>
       )}
 
@@ -1445,6 +1645,55 @@ export default function LessonForm({
           ))}
           <button type="button" className="btn btn-outline" onClick={addConditionQuestion}>
             + 조건부 영작 문제 추가
+          </button>
+
+          <h3 style={{ marginTop: 24 }}>지문 + 대화문 빈칸 영작 (선택)</h3>
+          <div className="card" style={{ background: "var(--paper)", marginBottom: 12 }}>
+            <p className="muted" style={{ marginBottom: 10 }}>
+              지문 하나로 W/M 대화문을 만들고, 대화문(또는 지문) 속 빈칸을 &lt;조건&gt;에 맞게 영작하는 문제를 AI가 만들어요. 위 &quot;요청사항&quot;도 함께 반영돼요.
+            </p>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+              <label style={{ margin: 0 }}>
+                쓸 지문
+                <select value={dialoguePassageIndex} onChange={(e) => setDialoguePassageIndex(Number(e.target.value))}>
+                  {essayPassages.map((p, i) => (
+                    <option key={i} value={i}>
+                      지문 {i + 1}
+                      {p.trim() ? ` — ${p.trim().slice(0, 30)}…` : " (비어 있음)"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label style={{ margin: 0 }}>
+                만들 개수
+                <input type="number" min={1} max={3} value={dialogueCount} onChange={(e) => setDialogueCount(e.target.value)} style={{ width: 90 }} />
+              </label>
+              <button type="button" className="btn btn-accent" onClick={handleGenerateDialogue} disabled={dialogueGenerating}>
+                {dialogueGenerating ? "만드는 중..." : "AI로 대화문 문제 만들기"}
+              </button>
+            </div>
+            {dialogueGenError && <p className="error-text">{dialogueGenError}</p>}
+          </div>
+          {dialogueQuestions.length === 0 && (
+            <p className="muted" style={{ marginBottom: 12 }}>아직 추가된 문제가 없습니다.</p>
+          )}
+          {dialogueQuestions.map((q, i) => (
+            <DialogueQuestionEditor
+              key={q.id}
+              question={q}
+              index={i}
+              onChange={(patch) => updateListItem(setDialogueQuestions, q.id, patch)}
+              onRemove={() => setDialogueQuestions((prev) => prev.filter((x) => x.id !== q.id))}
+            />
+          ))}
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() =>
+              setDialogueQuestions((prev) => [...prev, { id: crypto.randomUUID(), passage: essayPassages[0] || "", dialogue: "", blanks: [] }])
+            }
+          >
+            + 대화문 문제 추가
           </button>
         </>
       )}

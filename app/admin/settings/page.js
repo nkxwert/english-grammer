@@ -9,6 +9,64 @@ import AdminTopbar from "@/components/AdminTopbar";
 import { withTimeout } from "@/lib/withTimeout";
 import LoadingDots from "@/components/LoadingDots";
 import { DEFAULT_TERM_LABEL, loadSiteSettings, saveSiteSettings } from "@/lib/siteSettings";
+import { DEFAULT_MAX_GENERATE_CHARS, DEFAULT_MAX_GRADE_CHARS, MIN_MAX_CHARS, RECOMMENDED_MAX } from "@/lib/aiLimits";
+
+// AI 답변 최대 글자 수 한 칸 (입력 → 저장 버튼)
+function LimitField({ id, label, desc, value, def, recommended, onSave }) {
+  const [text, setText] = useState(String(value ?? def));
+  const [state, setState] = useState(""); // "" | "saving" | "saved" | 오류 문구
+  const n = Math.round(Number(text));
+  const valid = Number.isFinite(n) && n >= MIN_MAX_CHARS;
+  const current = value ?? def;
+  async function save() {
+    setState("saving");
+    try {
+      await onSave(n);
+      setState("saved");
+    } catch (err) {
+      setState("저장하지 못했습니다: " + err.message);
+    }
+  }
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <label htmlFor={id}>{label}</label>
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <input
+          id={id}
+          type="number"
+          inputMode="numeric"
+          min={MIN_MAX_CHARS}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+            setState("");
+          }}
+        />
+        <span className="muted" style={{ flexShrink: 0 }}>자</span>
+        <button
+          type="button"
+          className="btn btn-accent"
+          style={{ flexShrink: 0 }}
+          disabled={!valid || n === current || state === "saving"}
+          onClick={save}
+        >
+          {state === "saving" ? "저장 중..." : "저장"}
+        </button>
+      </div>
+      <p className="muted" style={{ marginTop: 6 }}>
+        {desc} 기본값 {def.toLocaleString()}자 · 최소 {MIN_MAX_CHARS}자.
+        {state === "saved" && " 저장했어요."}
+      </p>
+      {!valid && <p className="error-text">{MIN_MAX_CHARS}자 이상의 숫자를 넣어 주세요.</p>}
+      {valid && n > recommended && (
+        <p className="error-text">
+          {recommended.toLocaleString()}자보다 크면 AI가 오래 쓰다가 시간 초과(60초)가 날 수 있고, 학생이 일부러 길게 쓰게 하는 시도에도 그만큼 요금이 나가요.
+        </p>
+      )}
+      {state && state !== "saving" && state !== "saved" && <p className="error-text">{state}</p>}
+    </div>
+  );
+}
 
 export default function AdminSettings() {
   const user = useAdminAuth();
@@ -88,6 +146,11 @@ export default function AdminSettings() {
     } finally {
       setSaving(false);
     }
+  }
+
+  async function saveLimit(field, value) {
+    await withTimeout(setDoc(doc(db, "settings", "ai"), { [field]: value }, { merge: true }), 20000);
+    setAiSettings((prev) => ({ ...prev, [field]: value }));
   }
 
   async function updateGradingMode(value) {
@@ -207,6 +270,34 @@ export default function AdminSettings() {
             더 들고, 토큰이 부족하면 응답이 잘릴 수 있습니다. Claude를 쓰는
             경우엔 이 설정과 무관합니다. 저장은 즉시 반영되며 재배포가 필요 없습니다.
           </p>
+        </div>
+      </div>
+
+      <div className="section">
+        <h1>AI 답변 길이 제한</h1>
+        <div className="card">
+          <p className="muted" style={{ marginBottom: 16 }}>
+            학생이 답 칸에 &quot;끝없이 써 줘&quot; 같은 글을 넣어 AI가 아주 긴 답을 쓰게 하려 해도, 여기서 정한 글자 수까지만 쓰게 하고 넘으면 잘라요.
+            너무 작게 정하면 정상 채점도 잘려서 채점 오류가 날 수 있어요. 저장은 바로 반영돼요.
+          </p>
+          <LimitField
+            id="maxGradeChars"
+            label="채점 답변 최대 글자 수"
+            desc="학생 답을 채점할 때 AI 답변 하나의 최대 길이예요. 보통 채점 설명은 200~1,000자예요."
+            value={aiSettings.maxGradeChars}
+            def={DEFAULT_MAX_GRADE_CHARS}
+            recommended={RECOMMENDED_MAX.grade}
+            onSave={(v) => saveLimit("maxGradeChars", v)}
+          />
+          <LimitField
+            id="maxGenerateChars"
+            label="문제 만들기 답변 최대 글자 수"
+            desc="AI로 문제·번역을 만들 때(관리자만 사용) 답변의 최대 길이예요. 문제를 여러 개 한꺼번에 만들수록 길어져요."
+            value={aiSettings.maxGenerateChars}
+            def={DEFAULT_MAX_GENERATE_CHARS}
+            recommended={RECOMMENDED_MAX.generate}
+            onSave={(v) => saveLimit("maxGenerateChars", v)}
+          />
         </div>
       </div>
     </div>

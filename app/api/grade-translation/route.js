@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { callAI, getAiSettings } from "@/lib/aiClient";
 import { parseAiJson, toBool, toScore } from "@/lib/aiJson";
 import { TRANSLATION_ERROR_TYPES, normalizeErrorType } from "@/lib/translationErrors";
@@ -17,6 +18,8 @@ function norm(s) {
 
 // 전 지문 영작: 한 문장씩 채점 (관사·시제·수 일치·전치사·어순·철자 등 틀린 곳을 유형별로)
 export async function POST(request) {
+  const blocked = rateLimit(request);
+  if (blocked) return blocked;
   try {
     const body = await request.json();
     const korean = String(body.korean || "").trim().slice(0, 600);

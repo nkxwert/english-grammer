@@ -1,5 +1,7 @@
 "use client";
 
+import { adminFetch } from "@/lib/adminFetch";
+
 // 문장을 공백 기준으로 토큰화하고, 각 토큰의 뒤에 붙은 문장부호(.,!?;:)는
 // 분리해서 따로 보관합니다 (정답 비교 시 문장부호가 방해되지 않도록).
 export function tokenizeForBlanks(sentence) {
@@ -44,7 +46,7 @@ export default function BlankQuestionEditor({ sentence, tokens, onChangeSentence
     if (!turningOn) return;
 
     try {
-      const res = await fetch("/api/suggest-base-form", {
+      const res = await adminFetch("/api/suggest-base-form", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ word: target.core, sentence }),

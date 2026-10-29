@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { callAI } from "@/lib/aiClient";
 import { parseAiJson, normalizeFeedback } from "@/lib/aiJson";
 
@@ -14,6 +15,8 @@ function norm(s) {
 export const maxDuration = 60;
 
 export async function POST(request) {
+  const blocked = rateLimit(request);
+  if (blocked) return blocked;
   try {
     const body = await request.json();
     const { sentence, wrong, correct, explanation } = body;

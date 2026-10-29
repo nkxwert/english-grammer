@@ -1,5 +1,7 @@
 "use client";
 
+import { adminFetch } from "@/lib/adminFetch";
+
 // 순서 맞추기 문제도 단어 넣기처럼 단어별 "변형" 설정을 가질 수 있습니다.
 // (수능 "주어진 단어를 배열하되 필요시 형태를 변형하시오" 문제 형식)
 export function tokenizeForOrder(sentence) {
@@ -38,7 +40,7 @@ export default function OrderQuestionEditor({ sentence, tokens, onChangeSentence
     onChangeTokens(tokens.map((t) => (t.key === key ? { ...t, suggesting: true } : t)));
 
     try {
-      const res = await fetch("/api/suggest-base-form", {
+      const res = await adminFetch("/api/suggest-base-form", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ word: target.word, sentence }),

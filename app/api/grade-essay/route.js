@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rateLimit";
 import { callAI } from "@/lib/aiClient";
 import { checkHardConstraints } from "@/lib/blankRules";
 import { parseAiJson, normalizeFeedback } from "@/lib/aiJson";
@@ -95,6 +96,8 @@ ${korean ? "- 우리말의 의미를 정확히 전달했는가\n" : ""}- "글에
 }
 
 export async function POST(request) {
+  const blocked = rateLimit(request);
+  if (blocked) return blocked;
   try {
     const body = await request.json();
     const { type } = body;
@@ -109,6 +112,9 @@ export async function POST(request) {
     // (AI는 단어 개수를 자주 틀리게 세서, 한 단어짜리 빈칸에서 특히 문제였습니다.)
     if (type === "summary") {
       const violations = checkHardConstraints({
+        source: body.source,
+        sourceText: String(body.sourceText || "").slice(0, 8000),
+        allowInflection: !!body.allowInflection,
         studentAnswer,
         minWords: body.minWords,
         maxWords: body.maxWords,

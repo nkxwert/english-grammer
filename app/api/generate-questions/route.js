@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/serverAuth";
 import { callAI } from "@/lib/aiClient";
 import { parseAiJson } from "@/lib/aiJson";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
@@ -6,6 +7,8 @@ import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 export const maxDuration = 60;
 
 export async function POST(request) {
+  const blocked = await requireAdmin(request);
+  if (blocked) return blocked;
   try {
     const { bodyText, translationCount, orderCount, blankCount, grammarErrorCount, customInstruction } = await request.json();
 
@@ -82,7 +85,7 @@ grammarError는 정확히 ${geCount}개 만드세요. 개수가 0인 유형은 �
     const userPrompt = `본문:\n${bodyText.trim()}\n\ntranslation ${tCount}개, order ${oCount}개, blank ${bCount}개, grammarError ${geCount}개${extraBlock}`;
 
     const totalCount = tCount + oCount + bCount + geCount;
-    const rawText = await callAI(systemPrompt, userPrompt, {
+    const rawText = await callAI(systemPrompt, userPrompt, { purpose: "generate",
       maxTokens: Math.min(8000, totalCount * 280 + 500),
     });
 

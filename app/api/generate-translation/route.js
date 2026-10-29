@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/serverAuth";
 import { callAI } from "@/lib/aiClient";
 import { parseAiJson } from "@/lib/aiJson";
 
@@ -6,6 +7,8 @@ export const maxDuration = 60;
 
 // 전 지문 영작: 영어 지문을 문장별로 나누고 한국어로 번역
 export async function POST(request) {
+  const blocked = await requireAdmin(request);
+  if (blocked) return blocked;
   try {
     const body = await request.json();
     const passage = String(body.passage || "").trim().slice(0, 6000);
@@ -25,7 +28,7 @@ export async function POST(request) {
 { "sentences": [ { "english": "영어 원문 문장", "korean": "한국어 번역" } ] }`;
     const userPrompt = `${customInstruction ? `선생님 요청사항: ${customInstruction}\n\n` : ""}영어 지문:\n${passage}`;
 
-    const rawText = await callAI(systemPrompt, userPrompt, { maxTokens: 6000 });
+    const rawText = await callAI(systemPrompt, userPrompt, { purpose: "generate", maxTokens: 6000 });
     const data = parseAiJson(rawText);
     const list = Array.isArray(data?.sentences) ? data.sentences : null;
     if (!list) {

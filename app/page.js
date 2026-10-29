@@ -29,14 +29,16 @@ function questionCount(l) {
     return (
       (l.summaryQuestions?.length ?? 0) +
       (l.findWordQuestions?.length ?? 0) +
-      (l.conditionQuestions?.length ?? 0)
+      (l.conditionQuestions?.length ?? 0) +
+      (l.dialogueQuestions?.length ?? 0)
     );
   }
   return (
     (l.grammarPoints?.length ?? 0) +
     (l.blankQuestions?.length ?? 0) +
     (l.orderQuestions?.length ?? 0) +
-    (l.grammarErrorQuestions?.length ?? 0)
+    (l.grammarErrorQuestions?.length ?? 0) +
+    (l.underlineQuestions?.length ?? 0)
   );
 }
 
