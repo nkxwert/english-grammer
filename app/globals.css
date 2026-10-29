@@ -101,7 +101,7 @@ label {
   color: var(--ink);
 }
 
-input[type="text"], input[type="email"], input[type="password"], textarea, select {
+input[type="text"], input[type="number"], input[type="email"], input[type="password"], textarea, select {
   width: 100%;
   padding: 10px 12px;
   font-family: var(--font-body);
@@ -2426,6 +2426,213 @@ th {
   .uc-tiles { grid-template-columns: repeat(2, 1fr); }
   .uc-grid { grid-template-columns: 1fr; }
   .uc-tile-value { font-size: 22px; }
+}
+
+/* ---- 밑줄 친 부분 중 틀린 것 고르기 ---- */
+.ul-text {
+  margin-bottom: 14px;
+  font-size: 16px;
+  line-height: 2;
+}
+
+.ul-mark {
+  border-radius: 4px;
+  transition: background-color 0.15s ease;
+}
+
+.ul-mark.picked {
+  background: var(--accent-soft);
+}
+
+.ul-mark.wrong u {
+  text-decoration-color: var(--bad);
+  text-decoration-thickness: 2px;
+}
+
+.ul-no {
+  margin-right: 2px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.ul-choices {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ul-choice {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--paper-raised);
+  font: inherit;
+  font-size: 20px;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ul-choice:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.ul-choice.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.ul-choice:disabled {
+  cursor: default;
+}
+
+.ul-choice.ans {
+  border-color: var(--good);
+  background: var(--good);
+  color: #fff;
+}
+
+.ul-choice.no {
+  border-color: var(--bad);
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.ul-notes {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.ul-notes li {
+  padding: 3px 0;
+}
+
+.ul-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--bad-bg);
+  font-size: 12px;
+  color: var(--bad);
+}
+
+.ul-tag.ok {
+  background: var(--good-bg);
+  color: var(--good);
+}
+
+.ul-edit-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.ul-edit-no {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.ul-edit-text {
+  min-width: 80px;
+  font-weight: 500;
+}
+
+.ul-edit-check {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.ul-edit-fix {
+  flex: 1;
+  min-width: 120px;
+}
+
+.ul-edit-note {
+  flex: 2;
+  min-width: 160px;
+}
+
+/* ---- 지문 + 대화문 빈칸 ---- */
+.dl-passage {
+  margin-bottom: 12px;
+  background: var(--paper);
+  line-height: 1.9;
+  white-space: pre-wrap;
+}
+
+.dl-dialogue {
+  margin-bottom: 12px;
+  background: var(--paper);
+}
+
+.dl-line {
+  display: flex;
+  gap: 8px;
+  padding: 4px 0;
+  line-height: 1.9;
+}
+
+.dl-speaker {
+  flex-shrink: 0;
+  width: 26px;
+  font-weight: 700;
+}
+
+.dl-blank {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 4px;
+  vertical-align: middle;
+}
+
+.dl-marker {
+  font-weight: 700;
+}
+
+.dl-blank input {
+  max-width: 100%;
+  padding: 4px 8px;
+  text-align: center;
+}
+
+.dl-edit-blank {
+  margin-bottom: 10px;
+}
+
+.dl-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.dl-edit-grid label {
+  margin: 0;
+  font-size: 13px;
+}
+
+.dl-edit-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: end;
+}
+
+@media (max-width: 560px) {
+  .dl-edit-grid { grid-template-columns: 1fr 1fr; }
 }
 
 /* 좁은 화면: 오른쪽 펜 버튼과 겹치지 않게 왼쪽에 붙이고, 넘치면 옆으로 밀어 보기 */

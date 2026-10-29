@@ -112,6 +112,9 @@ export async function POST(request) {
     // (AI는 단어 개수를 자주 틀리게 세서, 한 단어짜리 빈칸에서 특히 문제였습니다.)
     if (type === "summary") {
       const violations = checkHardConstraints({
+        source: body.source,
+        sourceText: String(body.sourceText || "").slice(0, 8000),
+        allowInflection: !!body.allowInflection,
         studentAnswer,
         minWords: body.minWords,
         maxWords: body.maxWords,

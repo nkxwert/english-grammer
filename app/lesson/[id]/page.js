@@ -26,6 +26,9 @@ import { copyText } from "@/lib/copyText";
 import { reportContext, reportError } from "@/lib/reportError";
 import { trackUsage } from "@/lib/usage";
 import { TranslationSentence, TranslationSummary } from "@/components/TranslationPlay";
+import UnderlineQuestionPlay, { gradeUnderline, markTexts, parsePicks, wrongIndexes } from "@/components/UnderlineQuestionPlay";
+import DialogueQuestionPlay from "@/components/DialogueQuestionPlay";
+import { buildRuleLines } from "@/lib/blankRules";
 import { clearLessonDraft, draftHasWork, draftSummary, formatSavedAt, loadLessonDraft, pruneLessonDrafts, saveLessonDraft } from "@/lib/lessonDraft";
 
 // 채점 결과가 "정상적으로" 나왔는지 (오류 결과는 아직 안 푼 것으로 취급해서 다시 채점 가능)
@@ -42,15 +45,20 @@ function isAllGraded(lesson, results) {
     return (
       (lesson.summaryQuestions || []).every((q) => isMultiBlankDone(q, results[q.id])) &&
       (lesson.findWordQuestions || []).every((q) => isMultiBlankDone(q, results[q.id])) &&
-      (lesson.conditionQuestions || []).every((q) => isOk(results[q.id]))
+      (lesson.conditionQuestions || []).every((q) => isOk(results[q.id])) &&
+      (lesson.dialogueQuestions || []).every((q) => isDialogueDone(q, results[q.id]))
     );
   }
-  return ["grammarPoints", "blankQuestions", "orderQuestions", "grammarErrorQuestions"].every((k) =>
+  return ["grammarPoints", "blankQuestions", "orderQuestions", "grammarErrorQuestions", "underlineQuestions"].every((k) =>
     (lesson[k] || []).every((q) => isOk(results[q.id]))
   );
 }
 
 // 빈칸 여러 개짜리 문제는 모든 빈칸이 정상 채점되어야 끝난 것으로 봅니다.
+function isDialogueDone(q, r) {
+  return (q.blanks || []).every((b) => isOk(r?.perBlank?.[b.id]));
+}
+
 function isMultiBlankDone(q, r) {
   if (!r || !r.perBlank) return false;
   return (q.parts || []).filter((p) => p.type === "blank").every((b) => isOk(r.perBlank[b.id]));
@@ -259,6 +267,8 @@ export default function LessonPractice() {
   const summaryQuestions = lesson?.summaryQuestions || [];
   const findWordQuestions = lesson?.findWordQuestions || [];
   const conditionQuestions = lesson?.conditionQuestions || [];
+  const underlineQuestions = lesson?.underlineQuestions || [];
+  const dialogueQuestions = lesson?.dialogueQuestions || [];
 
   const allFilled = useMemo(() => {
     if (!lesson) return false;
@@ -275,7 +285,8 @@ export default function LessonPractice() {
           .every((b) => ((answers[q.id] || {})[b.id] || "").trim())
       );
       const cOk = conditionQuestions.every((q) => (answers[q.id] || "").trim());
-      return sOk && fOk && cOk;
+      const dOk = dialogueQuestions.every((q) => (q.blanks || []).every((b) => ((answers[q.id] || {})[b.id] || "").trim()));
+      return sOk && fOk && cOk && dOk;
     }
     const gpOk = grammarPoints.every((p) => (answers[p.id] || "").trim());
     const bqOk = blankQuestions.every((q) => {
@@ -284,8 +295,9 @@ export default function LessonPractice() {
     });
     const oqOk = orderQuestions.every((q) => (answers[q.id] || "").trim());
     const geqOk = grammarErrorQuestions.every((q) => (answers[q.id] || "").trim());
-    return gpOk && bqOk && oqOk && geqOk;
-  }, [lesson, answers, isEssay, isTranslate, translateSentences, grammarPoints, blankQuestions, orderQuestions, grammarErrorQuestions, summaryQuestions, findWordQuestions, conditionQuestions]);
+    const ulOk = underlineQuestions.every((q) => parsePicks(answers[q.id]).length === (wrongIndexes(q).length || 1));
+    return gpOk && bqOk && oqOk && geqOk && ulOk;
+  }, [lesson, answers, isEssay, isTranslate, translateSentences, grammarPoints, blankQuestions, orderQuestions, grammarErrorQuestions, summaryQuestions, findWordQuestions, conditionQuestions, underlineQuestions, dialogueQuestions]);
 
   const allAttempted = useMemo(() => !!lesson && isAllGraded(lesson, results), [lesson, results]);
 
@@ -548,6 +560,73 @@ export default function LessonPractice() {
     }
   }
 
+  // ---- 밑줄 틀린 것 고르기 (AI 없이 바로 채점) ----
+  async function gradeOneUnderline(q) {
+    try {
+      const data = gradeUnderline(q, answers[q.id]);
+      setResults((prev) => ({ ...prev, [q.id]: data }));
+      const texts = markTexts(q);
+      logSubmission({
+        questionType: "underline",
+        grammarPointId: q.id,
+        questionLabel: String(q.text || "").replace(/\[\[|\]\]/g, "").slice(0, 300),
+        studentAnswer: parsePicks(answers[q.id]).map((i) => `${i + 1}번(${texts[i] || ""})`).join(", "),
+        aiFeedback: data,
+      });
+    } finally {
+      setCompletedCount((c) => c + 1);
+    }
+  }
+
+  // ---- 대화문 빈칸 (빈칸마다, 조건은 코드로 먼저 검사한 뒤 AI) ----
+  async function gradeOneDialogueBlank(q, b) {
+    const studentAnswer = ((answers[q.id] || {})[b.id] || "").trim();
+    const total = (q.blanks || []).length;
+    const sourceText = b.source === "dialogue" ? q.dialogue : b.source === "passage" ? q.passage : "";
+    try {
+      const data = await postJSON(
+        "/api/grade-essay",
+        {
+          type: "summary",
+          passage: q.passage,
+          summaryText: `대화문:\n${q.dialogue}`,
+          marker: b.marker,
+          answer: b.answer,
+          conditions: [...(b.conditions || []), ...buildRuleLines([b])],
+          wordBank: b.wordBank,
+          wordBankRequireAll: !!b.wordBankRequireAll,
+          minWords: b.minWords || null,
+          maxWords: b.maxWords || null,
+          startsWith: b.startsWith || "",
+          source: b.source,
+          sourceText,
+          allowInflection: !!b.allowInflection,
+          studentAnswer,
+        },
+        `대화문 빈칸 (${b.marker})`
+      );
+      mergeBlankResult(q.id, b.id, total, data);
+      logSubmission({
+        questionType: "dialogue",
+        grammarPointId: `${q.id}:${b.id}`,
+        questionLabel: `대화문 빈칸 (${b.marker})`,
+        studentAnswer,
+        aiFeedback: data,
+      });
+    } catch (err) {
+      mergeBlankResult(q.id, b.id, total, {
+        error: true,
+        message: err.message,
+        status: err.status,
+        raw: err.raw,
+        timestamp: new Date().toISOString(),
+      });
+      return false;
+    } finally {
+      setCompletedCount((c) => c + 1);
+    }
+  }
+
   // ---- 전 지문 영작 채점 (문장마다) ----
   async function gradeOneSentence(x) {
     const i = translateSentences.findIndex((y) => y.id === x.id);
@@ -614,12 +693,19 @@ export default function LessonPractice() {
               ? []
               : [{ label: `${summaryQuestions.length + findWordQuestions.length + i + 1}번`, run: () => gradeOneCondition(q) }]
           ),
+          ...dialogueQuestions.flatMap((q, i) => {
+            const num = summaryQuestions.length + findWordQuestions.length + conditionQuestions.length + i + 1;
+            return (q.blanks || [])
+              .filter((b) => !isOk(results[q.id]?.perBlank?.[b.id]))
+              .map((b) => ({ label: `${num}번 (${b.marker}) 빈칸`, run: () => gradeOneDialogueBlank(q, b) }));
+          }),
         ]
       : [
           ...pending(grammarPoints, "영작 문제", gradeOnePoint),
           ...pending(orderQuestions, "순서 맞추기", gradeOneOrder),
           ...pending(blankQuestions, "단어 넣기", gradeOneBlank),
           ...pending(grammarErrorQuestions, "어법 오류 고치기", gradeOneGrammarError),
+          ...pending(underlineQuestions, "틀린 것 고르기", gradeOneUnderline),
         ];
 
     if (jobs.length === 0) return;
@@ -806,6 +892,7 @@ export default function LessonPractice() {
 
       {!isEssay && !isTranslate && (
         <>
+          {grammarPoints.length > 0 && (
           <div className="section">
             <h3>영작 문제</h3>
             {grammarPoints.map((point, idx) => {
@@ -840,6 +927,7 @@ export default function LessonPractice() {
               );
             })}
           </div>
+          )}
 
           {orderQuestions.length > 0 && (
             <div className="section">
@@ -915,6 +1003,29 @@ export default function LessonPractice() {
               })}
             </div>
           )}
+
+          {underlineQuestions.length > 0 && (
+            <div className="section">
+              <h3>밑줄 친 부분 중 틀린 것 고르기</h3>
+              {underlineQuestions.map((q, idx) => {
+                const need = wrongIndexes(q).length || 1;
+                return (
+                  <div key={q.id} className="card">
+                    <p style={{ fontWeight: 500, marginBottom: 12 }}>
+                      {idx + 1}. 다음 밑줄 친 부분 중, 어법상 틀린 것을 {need === 1 ? "고르시오" : `${need}개 고르시오`}.
+                    </p>
+                    <UnderlineQuestionPlay
+                      question={q}
+                      value={answers[q.id]}
+                      onChange={(v) => setAnswers((prev) => ({ ...prev, [q.id]: v }))}
+                      disabled={grading || isOk(results[q.id])}
+                      result={results[q.id]}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </>
       )}
 
@@ -924,6 +1035,7 @@ export default function LessonPractice() {
             ...summaryQuestions.map((q) => ({ type: "summary", q })),
             ...findWordQuestions.map((q) => ({ type: "findword", q })),
             ...conditionQuestions.map((q) => ({ type: "condition", q })),
+            ...dialogueQuestions.map((q) => ({ type: "dialogue", q })),
           ].map((item, idx) => {
             const num = idx + 1;
             const q = item.q;
@@ -960,6 +1072,25 @@ export default function LessonPractice() {
                       setAnswers((prev) => ({ ...prev, [q.id]: { ...(prev[q.id] || {}), [blankId]: v } }))
                     }
                     disabled={grading || isMultiBlankDone(q, results[q.id])}
+                    result={results[q.id]}
+                  />
+                </div>
+              );
+            }
+
+            if (item.type === "dialogue") {
+              return (
+                <div key={q.id} className="card" data-note-anchor={q.id}>
+                  <p style={{ fontWeight: 500, marginBottom: 12 }}>
+                    {num}. 다음 글과 대화를 읽고, 빈칸에 들어갈 말을 &lt;조건&gt;에 맞추어 쓰시오.
+                  </p>
+                  <DialogueQuestionPlay
+                    question={q}
+                    value={answers[q.id]}
+                    onChange={(blankId, v) =>
+                      setAnswers((prev) => ({ ...prev, [q.id]: { ...(prev[q.id] || {}), [blankId]: v } }))
+                    }
+                    disabled={grading || isDialogueDone(q, results[q.id])}
                     result={results[q.id]}
                   />
                 </div>
