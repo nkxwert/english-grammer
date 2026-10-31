@@ -1,10 +1,14 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 
 export default function NotFound() {
-  const pathname = usePathname();
+  // 404 화면은 미리 만들어 두는 페이지라, 주소는 화면이 뜬 뒤에 읽어야 서버·브라우저 내용이 어긋나지 않음
+  const [pathname, setPathname] = useState("");
+  useEffect(() => {
+    setPathname(window.location.pathname);
+  }, []);
 
   return (
     <div className="page">

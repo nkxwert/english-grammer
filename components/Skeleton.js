@@ -53,3 +53,31 @@ export function PassagePickerSkeleton({ count = 4 }) {
     </div>
   );
 }
+
+// AI로 문제를 만드는 동안: 만들어질 문제 카드 모양이 반짝이며 "만드는 중"임을 보여 줌
+export function GenerateSkeleton({ label = "AI가 문제를 만드는 중이에요", count = 2 }) {
+  return (
+    <div className="gen-sk" role="status" aria-live="polite" aria-label={label}>
+      <div className="gen-sk-label">
+        <span className="gen-sk-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        {label}… 보통 10~40초 걸려요.
+      </div>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="card gen-sk-card">
+          <SkeletonBar width={["30%", "24%", "36%"][i % 3]} height={14} />
+          <SkeletonBar width="96%" height={12} style={{ marginTop: 14 }} />
+          <SkeletonBar width="88%" height={12} style={{ marginTop: 8 }} />
+          <SkeletonBar width="64%" height={12} style={{ marginTop: 8 }} />
+          <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+            <SkeletonBar width="45%" height={34} style={{ borderRadius: 4 }} />
+            <SkeletonBar width="45%" height={34} style={{ borderRadius: 4 }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

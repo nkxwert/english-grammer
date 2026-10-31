@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { adminFetch } from "@/lib/adminFetch";
+import { GenerateSkeleton } from "@/components/Skeleton";
 import { GRAMMAR_CATEGORIES, OTHER_CATEGORY } from "@/lib/grammarCategories";
 import BlankQuestionEditor, { tokenizeForBlanks } from "@/components/BlankQuestionEditor";
 import GrammarErrorEditor from "@/components/GrammarErrorEditor";
@@ -1183,6 +1184,7 @@ export default function LessonForm({
               AI가 지문을 문장마다 나누고 한국어로 번역해요. 학생은 한국어를 보고 문장마다 영작하고, 원문과 비교해 채점받아요.
             </p>
             {translateGenError && <p className="error-text">{translateGenError}</p>}
+            {translateGenerating && <GenerateSkeleton label="AI가 문장을 나누고 번역하는 중이에요" count={2} />}
           </div>
 
           <div className="field">
@@ -1363,6 +1365,7 @@ export default function LessonForm({
               {generating ? "생성 중..." : "AI로 문제 만들기"}
             </button>
             {genError && <p className="error-text">{genError}</p>}
+            {generating && <GenerateSkeleton label="AI가 문제를 만드는 중이에요" count={3} />}
           </div>
 
           <h3 style={{ marginTop: 24 }}>영작 문제</h3>
@@ -1508,6 +1511,7 @@ export default function LessonForm({
               </button>
             </div>
             {underlineGenError && <p className="error-text">{underlineGenError}</p>}
+            {underlineGenerating && <GenerateSkeleton label="AI가 밑줄 문제를 만드는 중이에요" count={2} />}
           </div>
           {underlineQuestions.length === 0 && (
             <p className="muted" style={{ marginBottom: 12 }}>아직 추가된 문제가 없습니다.</p>
@@ -1605,6 +1609,7 @@ export default function LessonForm({
               {essayGenerating ? "생성 중..." : "AI로 문제 만들기"}
             </button>
             {essayGenError && <p className="error-text">{essayGenError}</p>}
+            {essayGenerating && <GenerateSkeleton label="AI가 논술형 문제를 만드는 중이에요" count={3} />}
           </div>
 
           <h3 style={{ marginTop: 24 }}>요약문 빈칸 (선택)</h3>
@@ -1740,6 +1745,7 @@ export default function LessonForm({
               </button>
             </div>
             {dialogueGenError && <p className="error-text">{dialogueGenError}</p>}
+            {dialogueGenerating && <GenerateSkeleton label="AI가 대화문 문제를 만드는 중이에요" count={2} />}
           </div>
           {dialogueQuestions.length === 0 && (
             <p className="muted" style={{ marginBottom: 12 }}>아직 추가된 문제가 없습니다.</p>

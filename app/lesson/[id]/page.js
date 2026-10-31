@@ -28,6 +28,9 @@ import { trackUsage } from "@/lib/usage";
 import { TranslationSentence, TranslationSummary } from "@/components/TranslationPlay";
 import UnderlineQuestionPlay, { gradeUnderline, markTexts, parsePicks, underlineUnit, wrongIndexes } from "@/components/UnderlineQuestionPlay";
 import DialogueQuestionPlay from "@/components/DialogueQuestionPlay";
+import AppealBox from "@/components/AppealBox";
+import ErrorReportBanner from "@/components/ErrorReportBanner";
+import { lookupQuestion } from "@/lib/lookupQuestion";
 import { buildRuleLines } from "@/lib/blankRules";
 import { clearLessonDraft, draftHasWork, draftSummary, formatSavedAt, loadLessonDraft, pruneLessonDrafts, saveLessonDraft } from "@/lib/lessonDraft";
 
@@ -76,9 +79,26 @@ function normWord(s) {
 
 // 서버가 HTML 오류 페이지(504 등)를 돌려줘도 "Unexpected token <" 대신
 // 알아볼 수 있는 메시지가 나오도록 응답을 안전하게 읽습니다.
+// 응답 자체를 못 받은 경우(Failed to fetch / Load failed: 와이파이가 잠깐 끊김, 화면을 잠깐 껐다 켬 등)는
+// 잠깐 기다렸다가 최대 2번 더 보냄
+const NETWORK_RETRY_MS = [1200, 3000];
+
 async function postJSON(url, body, question) {
   try {
-    return await postJSONOnce(url, body);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await postJSONOnce(url, body);
+      } catch (err) {
+        const network = err instanceof TypeError && err.status === undefined;
+        if (!network || attempt >= NETWORK_RETRY_MS.length) {
+          if (network) {
+            err.message = `인터넷 연결이 잠시 끊겨 채점 서버에 닿지 못했어요 (${err.message}). 연결을 확인하고 다시 채점해 주세요.`;
+          }
+          throw err;
+        }
+        await new Promise((r) => setTimeout(r, NETWORK_RETRY_MS[attempt]));
+      }
+    }
   } catch (err) {
     // 채점이 실패하면 관리자 이메일로 알림 (같은 오류는 10분에 한 번)
     reportError({ kind: "grading", message: err.message, status: err.status, detail: err.raw, question: question || url });
@@ -322,27 +342,61 @@ export default function LessonPractice() {
     (r) => r && (r.error || (r.perBlank && Object.values(r.perBlank).some((b) => b && b.error)))
   );
 
+  // 채점 오류 목록 (선생님께 보내기용)
+  const gradeErrors = useMemo(() => {
+    if (!lesson) return [];
+    const out = [];
+    const push = (key, r) =>
+      out.push({ label: lookupQuestion(lesson, key).label, message: r.message || "오류", status: r.status, timestamp: r.timestamp });
+    for (const [k, r] of Object.entries(results)) {
+      if (r?.error) push(k, r);
+      if (r?.perBlank) for (const [b, br] of Object.entries(r.perBlank)) if (br?.error) push(`${k}:${b}`, br);
+    }
+    return out;
+  }, [results, lesson]);
+
+  // 재채점 요청 상자에 넘길 값 (run = 그 문제의 채점 함수에 재채점 사유를 넣어 부르기)
+  const appealProps = (result, run, label) => ({
+    label,
+    result,
+    disabled: grading,
+    onAppeal: (reason) => run({ reason, previousScore: result?.score }),
+  });
+
   function logSubmission(fields) {
+    // Firestore 규칙의 길이 제한 안으로 잘라서 저장 (넘으면 기록이 통째로 거절되므로)
+    const cut = (v, n) => (typeof v === "string" && v.length > n ? v.slice(0, n - 1) + "…" : v);
+    const fb = fields.aiFeedback || {};
     addDoc(collection(db, "submissions"), {
       lessonId: lesson.id,
-      studentName: studentName.trim(),
-      studentNumber: studentNumber.trim(),
+      studentName: cut(studentName.trim(), 50),
+      studentNumber: cut(studentNumber.trim(), 30),
       submittedAt: serverTimestamp(),
       ...fields,
+      questionLabel: cut(fields.questionLabel || "", 2000),
+      studentAnswer: cut(fields.studentAnswer || "", 5000),
+      aiFeedback: {
+        ...fb,
+        ...(typeof fb.explanation === "string" ? { explanation: cut(fb.explanation, 3000) } : {}),
+        ...(typeof fb.suggestion === "string" ? { suggestion: cut(fb.suggestion, 2000) } : {}),
+        ...(Array.isArray(fb.errors) ? { errors: fb.errors.slice(0, 15) } : {}),
+      },
     }).catch((err) => console.error("제출 기록 저장 실패:", err));
   }
 
   // ---- 일반 카테고리 채점 ----
-  async function gradeOnePoint(point) {
+  async function gradeOnePoint(point, appeal = null) {
     const answer = (answers[point.id] || "").trim();
     try {
       const data = await postJSON("/api/grade", {
+        appeal,
         korean: point.korean,
         modelAnswer: point.modelAnswer,
         grammarCategory: point.grammarCategory,
         grammarDetail: point.grammarDetail,
         studentAnswer: answer,
       });
+      if (appeal) Object.assign(data, { appealed: true, appealReason: appeal.reason, previousScore: appeal.previousScore });
       setResults((prev) => ({ ...prev, [point.id]: data }));
       logSubmission({
         questionType: "translation",
@@ -352,6 +406,7 @@ export default function LessonPractice() {
         aiFeedback: data,
       });
     } catch (err) {
+      if (appeal) throw err; // 재채점이 실패하면 이전 채점 결과는 그대로 두고 알림
       setResults((prev) => ({
         ...prev,
         [point.id]: { error: true, message: err.message, status: err.status, raw: err.raw, timestamp: new Date().toISOString() },
@@ -406,7 +461,7 @@ export default function LessonPractice() {
     setCompletedCount((c) => c + 1);
   }
 
-  async function gradeOneGrammarError(q) {
+  async function gradeOneGrammarError(q, appeal = null) {
     const answer = (answers[q.id] || "").trim();
     const errorPart = (q.parts || []).find((p) => p.type === "error");
     const sentence = (q.parts || [])
@@ -414,12 +469,14 @@ export default function LessonPractice() {
       .join(" ");
     try {
       const data = await postJSON("/api/grade-error", {
+        appeal,
         sentence,
         wrong: errorPart?.wrong || "",
         correct: q.correct,
         explanation: q.explanation,
         studentAnswer: answer,
       });
+      if (appeal) Object.assign(data, { appealed: true, appealReason: appeal.reason, previousScore: appeal.previousScore });
       setResults((prev) => ({ ...prev, [q.id]: data }));
       logSubmission({
         questionType: "grammarError",
@@ -429,6 +486,7 @@ export default function LessonPractice() {
         aiFeedback: data,
       });
     } catch (err) {
+      if (appeal) throw err; // 재채점이 실패하면 이전 채점 결과는 그대로 두고 알림
       setResults((prev) => ({
         ...prev,
         [q.id]: { error: true, message: err.message, status: err.status, raw: err.raw, timestamp: new Date().toISOString() },
@@ -449,12 +507,13 @@ export default function LessonPractice() {
     });
   }
 
-  async function gradeOneSummaryBlank(q, b) {
+  async function gradeOneSummaryBlank(q, b, appeal = null) {
     const a = answers[q.id] || {};
     const studentAnswer = (a[b.id] || "").trim();
     const total = q.parts.filter((p) => p.type === "blank").length;
     try {
       const data = await postJSON("/api/grade-essay", {
+          appeal,
           type: "summary",
           passage: q.passage,
           passage2: q.passage2 || "",
@@ -470,6 +529,7 @@ export default function LessonPractice() {
           startsWith: b.startsWith || "",
           studentAnswer,
       });
+      if (appeal) Object.assign(data, { appealed: true, appealReason: appeal.reason, previousScore: appeal.previousScore });
       mergeBlankResult(q.id, b.id, total, data);
       logSubmission({
         questionType: "summary",
@@ -479,6 +539,7 @@ export default function LessonPractice() {
         aiFeedback: data,
       });
     } catch (err) {
+      if (appeal) throw err; // 재채점이 실패하면 이전 채점 결과는 그대로 두고 알림
       mergeBlankResult(q.id, b.id, total, {
         error: true,
         message: err.message,
@@ -492,7 +553,7 @@ export default function LessonPractice() {
     }
   }
 
-  async function gradeOneFindWordBlank(q, b) {
+  async function gradeOneFindWordBlank(q, b, appeal = null) {
     const a = answers[q.id] || {};
     const studentAnswer = (a[b.id] || "").trim();
     const total = q.parts.filter((p) => p.type === "blank").length;
@@ -501,11 +562,13 @@ export default function LessonPractice() {
       .join(" ");
     try {
       const data = await postJSON("/api/grade-essay", {
+        appeal,
         type: "findword",
         passage: passageWithBlank,
         answer: b.answer,
         studentAnswer,
       });
+      if (appeal) Object.assign(data, { appealed: true, appealReason: appeal.reason, previousScore: appeal.previousScore });
       mergeBlankResult(q.id, b.id, total, data);
       logSubmission({
         questionType: "findword",
@@ -515,6 +578,7 @@ export default function LessonPractice() {
         aiFeedback: data,
       });
     } catch (err) {
+      if (appeal) throw err; // 재채점이 실패하면 이전 채점 결과는 그대로 두고 알림
       mergeBlankResult(q.id, b.id, total, {
         error: true,
         message: err.message,
@@ -528,10 +592,11 @@ export default function LessonPractice() {
     }
   }
 
-  async function gradeOneCondition(q) {
+  async function gradeOneCondition(q, appeal = null) {
     const studentAnswer = (answers[q.id] || "").trim();
     try {
       const data = await postJSON("/api/grade-essay", {
+        appeal,
         type: "condition",
         before: q.before,
         korean: q.korean,
@@ -541,6 +606,7 @@ export default function LessonPractice() {
         after: q.after,
         studentAnswer,
       });
+      if (appeal) Object.assign(data, { appealed: true, appealReason: appeal.reason, previousScore: appeal.previousScore });
       setResults((prev) => ({ ...prev, [q.id]: data }));
       logSubmission({
         questionType: "condition",
@@ -550,6 +616,7 @@ export default function LessonPractice() {
         aiFeedback: data,
       });
     } catch (err) {
+      if (appeal) throw err; // 재채점이 실패하면 이전 채점 결과는 그대로 두고 알림
       setResults((prev) => ({
         ...prev,
         [q.id]: { error: true, message: err.message, status: err.status, raw: err.raw, timestamp: new Date().toISOString() },
@@ -579,7 +646,7 @@ export default function LessonPractice() {
   }
 
   // ---- 대화문 빈칸 (빈칸마다, 조건은 코드로 먼저 검사한 뒤 AI) ----
-  async function gradeOneDialogueBlank(q, b) {
+  async function gradeOneDialogueBlank(q, b, appeal = null) {
     const studentAnswer = ((answers[q.id] || {})[b.id] || "").trim();
     const total = (q.blanks || []).length;
     const sourceText = b.source === "dialogue" ? q.dialogue : b.source === "passage" ? q.passage : "";
@@ -587,6 +654,7 @@ export default function LessonPractice() {
       const data = await postJSON(
         "/api/grade-essay",
         {
+          appeal,
           type: "summary",
           passage: q.passage,
           summaryText: `대화문:\n${q.dialogue}`,
@@ -605,6 +673,7 @@ export default function LessonPractice() {
         },
         `대화문 빈칸 (${b.marker})`
       );
+      if (appeal) Object.assign(data, { appealed: true, appealReason: appeal.reason, previousScore: appeal.previousScore });
       mergeBlankResult(q.id, b.id, total, data);
       logSubmission({
         questionType: "dialogue",
@@ -614,6 +683,7 @@ export default function LessonPractice() {
         aiFeedback: data,
       });
     } catch (err) {
+      if (appeal) throw err; // 재채점이 실패하면 이전 채점 결과는 그대로 두고 알림
       mergeBlankResult(q.id, b.id, total, {
         error: true,
         message: err.message,
@@ -628,13 +698,14 @@ export default function LessonPractice() {
   }
 
   // ---- 전 지문 영작 채점 (문장마다) ----
-  async function gradeOneSentence(x) {
+  async function gradeOneSentence(x, appeal = null) {
     const i = translateSentences.findIndex((y) => y.id === x.id);
     const studentAnswer = (answers[x.id] || "").trim();
     try {
       const data = await postJSON(
         "/api/grade-translation",
         {
+          appeal,
           korean: x.korean,
           english: x.english,
           studentAnswer,
@@ -643,6 +714,7 @@ export default function LessonPractice() {
         },
         `${i + 1}번 문장: ${x.korean}`
       );
+      if (appeal) Object.assign(data, { appealed: true, appealReason: appeal.reason, previousScore: appeal.previousScore });
       setResults((prev) => ({ ...prev, [x.id]: data }));
       logSubmission({
         questionType: "translation",
@@ -655,9 +727,11 @@ export default function LessonPractice() {
           explanation: data.explanation,
           suggestion: data.corrected || "",
           errors: data.errors || [],
+          ...(appeal ? { appealed: true, appealReason: appeal.reason, previousScore: appeal.previousScore } : {}),
         },
       });
     } catch (err) {
+      if (appeal) throw err; // 재채점이 실패하면 이전 채점 결과는 그대로 두고 알림
       setResults((prev) => ({
         ...prev,
         [x.id]: { error: true, message: err.message, status: err.status, raw: err.raw, timestamp: new Date().toISOString() },
@@ -869,6 +943,7 @@ export default function LessonPractice() {
                     disabled={grading || isOk(result)}
                     result={result}
                   />
+                  <AppealBox {...appealProps(result, (ap) => gradeOneSentence(x, ap))} />
                   {result && result.error && (
                     <div className="feedback incorrect" style={{ marginTop: 4 }}>
                       <p>채점 중 오류가 발생했습니다: {result.message}</p>
@@ -923,6 +998,7 @@ export default function LessonPractice() {
                       {result.suggestion && <p className="muted" style={{ marginTop: 8 }}>제안: {result.suggestion}</p>}
                     </div>
                   )}
+                  <AppealBox {...appealProps(result, (ap) => gradeOnePoint(point, ap))} />
                 </div>
               );
             })}
@@ -984,6 +1060,7 @@ export default function LessonPractice() {
                       disabled={grading || isOk(result)}
                       result={result}
                     />
+                    <AppealBox {...appealProps(result, (ap) => gradeOneGrammarError(q, ap))} />
                     {result && result.error && (
                       <button
                         className="error-copy-btn"
@@ -1055,6 +1132,14 @@ export default function LessonPractice() {
                     disabled={grading || isMultiBlankDone(q, results[q.id])}
                     result={results[q.id]}
                   />
+                  {q.parts
+                    .filter((p) => p.type === "blank")
+                    .map((b) => (
+                      <AppealBox
+                        key={b.id}
+                        {...appealProps(results[q.id]?.perBlank?.[b.id], (ap) => gradeOneSummaryBlank(q, b, ap), `(${b.marker})`)}
+                      />
+                    ))}
                 </div>
               );
             }
@@ -1074,6 +1159,18 @@ export default function LessonPractice() {
                     disabled={grading || isMultiBlankDone(q, results[q.id])}
                     result={results[q.id]}
                   />
+                  {q.parts
+                    .filter((p) => p.type === "blank")
+                    .map((b, bi, all) => (
+                      <AppealBox
+                        key={b.id}
+                        {...appealProps(
+                          results[q.id]?.perBlank?.[b.id],
+                          (ap) => gradeOneFindWordBlank(q, b, ap),
+                          all.length > 1 ? `(빈칸 ${bi + 1})` : ""
+                        )}
+                      />
+                    ))}
                 </div>
               );
             }
@@ -1093,6 +1190,12 @@ export default function LessonPractice() {
                     disabled={grading || isDialogueDone(q, results[q.id])}
                     result={results[q.id]}
                   />
+                  {(q.blanks || []).map((b) => (
+                    <AppealBox
+                      key={b.id}
+                      {...appealProps(results[q.id]?.perBlank?.[b.id], (ap) => gradeOneDialogueBlank(q, b, ap), `(${b.marker})`)}
+                    />
+                  ))}
                 </div>
               );
             }
@@ -1110,6 +1213,7 @@ export default function LessonPractice() {
                   disabled={grading || isOk(result)}
                   result={result}
                 />
+                <AppealBox {...appealProps(result, (ap) => gradeOneCondition(q, ap))} />
                 {result && result.error && (
                   <button className="error-copy-btn" onClick={() => copyError(q.korean, q.id, result)}>
                     {copiedId === q.id ? "복사됨!" : "에러 복사하기"}
@@ -1122,6 +1226,7 @@ export default function LessonPractice() {
       )}
 
       <div className="section">
+        {!grading && <ErrorReportBanner errors={gradeErrors} />}
         {!allAttempted && (
           <div style={{ marginTop: 8, textAlign: "center" }}>
             <button className="btn btn-accent" onClick={handleGradeAll} disabled={grading || !allFilled}>

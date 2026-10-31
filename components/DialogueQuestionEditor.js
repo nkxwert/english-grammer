@@ -82,8 +82,8 @@ export default function DialogueQuestionEditor({ question, index, onChange, onRe
                   <option value="none">제한 없음</option>
                 </select>
               </label>
-              {b.source !== "none" && (
-                <label className="dl-edit-check">
+              {(b.source !== "none" || (b.wordBank || []).length > 0) && (
+                <label className="dl-edit-check" title="대화문·지문 단어와 <보기> 단어 모두에 적용">
                   <input
                     type="checkbox"
                     checked={!!b.allowInflection}
@@ -109,8 +109,14 @@ export default function DialogueQuestionEditor({ question, index, onChange, onRe
                 &lt;보기&gt; 단어 (쉼표로 구분)
                 <input
                   type="text"
-                  value={(b.wordBank || []).join(", ")}
-                  onChange={(e) => setBlank(b.id, { wordBank: e.target.value.split(",").map((w) => w.trim()).filter(Boolean) })}
+                  value={b.wordBankText ?? (b.wordBank || []).join(", ")}
+                  onChange={(e) =>
+                    // 입력한 글자는 그대로 두고(쉼표·띄어쓰기가 바로 지워지지 않게) 목록은 따로 정리
+                    setBlank(b.id, {
+                      wordBankText: e.target.value,
+                      wordBank: e.target.value.split(",").map((w) => w.trim()).filter(Boolean),
+                    })
+                  }
                 />
               </label>
               {(b.wordBank || []).length > 0 && (
