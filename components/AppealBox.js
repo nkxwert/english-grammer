@@ -13,10 +13,14 @@ export default function AppealBox({ label, result, onAppeal, disabled }) {
 
   if (!result || result.error) return null;
   if (result.appealed) {
+    const prev = Number(result.previousScore);
+    const changed = Number.isFinite(prev) && prev !== Number(result.score);
     return (
       <p className="appeal-done">
-        재채점했어요{label ? ` ${label}` : ""}
-        {Number.isFinite(Number(result.previousScore)) ? ` (이전 ${result.previousScore}점 → ${result.score}점)` : ""} · 요청 사유: {result.appealReason}
+        <span className="regrade-tag">재채점</span>
+        {label ? `${label} ` : ""}
+        {Number.isFinite(prev) ? `${prev}점 → ${result.score}점${changed ? "" : " (그대로)"}` : `${result.score}점`}
+        <span className="appeal-reason"> · 요청 사유: {result.appealReason}</span>
       </p>
     );
   }

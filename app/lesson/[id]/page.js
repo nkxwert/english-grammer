@@ -360,7 +360,7 @@ export default function LessonPractice() {
     label,
     result,
     disabled: grading,
-    onAppeal: (reason) => run({ reason, previousScore: result?.score, previousExplanation: result?.explanation }),
+    onAppeal: (reason) => run({ reason, previousScore: result?.score }),
   });
 
   function logSubmission(fields) {

@@ -2719,6 +2719,60 @@ th {
   flex-shrink: 0;
 }
 
+.regrade-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  color: var(--accent);
+  vertical-align: 1px;
+}
+
+.appeal-reason {
+  color: var(--muted);
+}
+
+/* AI로 문제 만드는 중 스켈레톤 */
+.gen-sk {
+  margin-top: 14px;
+  animation: fade-in 0.25s ease-out;
+}
+
+.gen-sk-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.gen-sk-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.gen-sk-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: dot 1s ease-in-out infinite;
+}
+
+.gen-sk-dots i:nth-child(2) { animation-delay: 0.15s; }
+.gen-sk-dots i:nth-child(3) { animation-delay: 0.3s; }
+
+.card.gen-sk-card {
+  margin-bottom: 10px;
+  padding: 16px 18px;
+  background: var(--paper-raised);
+}
+
 /* ---- 지문 + 대화문 빈칸 ---- */
 .dl-passage {
   margin-bottom: 12px;

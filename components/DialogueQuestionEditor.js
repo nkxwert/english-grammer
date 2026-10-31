@@ -109,8 +109,14 @@ export default function DialogueQuestionEditor({ question, index, onChange, onRe
                 &lt;보기&gt; 단어 (쉼표로 구분)
                 <input
                   type="text"
-                  value={(b.wordBank || []).join(", ")}
-                  onChange={(e) => setBlank(b.id, { wordBank: e.target.value.split(",").map((w) => w.trim()).filter(Boolean) })}
+                  value={b.wordBankText ?? (b.wordBank || []).join(", ")}
+                  onChange={(e) =>
+                    // 입력한 글자는 그대로 두고(쉼표·띄어쓰기가 바로 지워지지 않게) 목록은 따로 정리
+                    setBlank(b.id, {
+                      wordBankText: e.target.value,
+                      wordBank: e.target.value.split(",").map((w) => w.trim()).filter(Boolean),
+                    })
+                  }
                 />
               </label>
               {(b.wordBank || []).length > 0 && (
