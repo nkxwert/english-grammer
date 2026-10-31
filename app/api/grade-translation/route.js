@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { readJson } from "@/lib/readJson";
+import { appealPrompt } from "@/lib/appeal";
 import { rateLimit } from "@/lib/rateLimit";
 import { callAI, getAiSettings } from "@/lib/aiClient";
 import { parseAiJson, toBool, toScore } from "@/lib/aiJson";
@@ -21,7 +23,8 @@ export async function POST(request) {
   const blocked = rateLimit(request);
   if (blocked) return blocked;
   try {
-    const body = await request.json();
+    const body = await readJson(request);
+    if (!body) return NextResponse.json({ error: "요청이 너무 크거나 형식이 잘못됐어요." }, { status: 413 });
     const korean = String(body.korean || "").trim().slice(0, 600);
     const english = String(body.english || "").trim().slice(0, 800);
     const studentAnswer = String(body.studentAnswer || "").trim().slice(0, 800);
@@ -66,7 +69,7 @@ ${lenient
 원문(모범 답안): ${english}
 학생 영작: ${studentAnswer}`;
 
-    const rawText = await callAI(systemPrompt, userPrompt, { maxTokens: 1500 });
+    const rawText = await callAI(systemPrompt, userPrompt + appealPrompt(body.appeal), { maxTokens: 1500 });
     const fb = parseAiJson(rawText);
     if (!fb) {
       console.error("JSON parse failed:", rawText);

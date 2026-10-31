@@ -82,8 +82,8 @@ export default function DialogueQuestionEditor({ question, index, onChange, onRe
                   <option value="none">제한 없음</option>
                 </select>
               </label>
-              {b.source !== "none" && (
-                <label className="dl-edit-check">
+              {(b.source !== "none" || (b.wordBank || []).length > 0) && (
+                <label className="dl-edit-check" title="대화문·지문 단어와 <보기> 단어 모두에 적용">
                   <input
                     type="checkbox"
                     checked={!!b.allowInflection}

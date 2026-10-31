@@ -2646,6 +2646,79 @@ th {
   margin-top: 6px;
 }
 
+/* ---- 재채점 요청 · 오류 보내기 ---- */
+.appeal-link {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.appeal-link:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.appeal-box {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+
+.appeal-box label {
+  font-size: 13px;
+}
+
+.appeal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.appeal-actions .muted {
+  margin-right: auto;
+  font-size: 12px;
+}
+
+.appeal-actions .btn {
+  padding: 6px 14px;
+  font-size: 13px;
+}
+
+.appeal-done {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.err-banner {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--bad);
+  border-radius: 10px;
+  background: var(--bad-bg);
+  font-size: 14px;
+}
+
+.err-banner-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.err-banner-row .btn {
+  flex-shrink: 0;
+}
+
 /* ---- 지문 + 대화문 빈칸 ---- */
 .dl-passage {
   margin-bottom: 12px;

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readJson } from "@/lib/readJson";
 
 // 사이트에서 오류가 나면 관리자 이메일로 알림 (Resend 사용)
 // Vercel 환경변수: RESEND_API_KEY, ERROR_REPORT_EMAIL(받을 주소). 없으면 보내지 않고 조용히 끝남.
@@ -7,7 +8,7 @@ const HOURLY_LIMIT = 30;
 let windowStart = 0;
 let sentInWindow = 0;
 
-const KIND_LABEL = { grading: "채점 오류", crash: "화면 오류", save: "저장 오류", test: "테스트" };
+const KIND_LABEL = { grading: "채점 오류", crash: "화면 오류", save: "저장 오류", test: "테스트", student: "학생이 보낸 채점 오류" };
 
 function clip(v, n) {
   return String(v ?? "").slice(0, n);
@@ -22,12 +23,8 @@ export async function POST(request) {
   const to = process.env.ERROR_REPORT_EMAIL;
   if (!apiKey || !to) return NextResponse.json({ sent: false, reason: "not-configured" });
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ sent: false }, { status: 400 });
-  }
+  const body = await readJson(request, 20000);
+  if (!body || !KIND_LABEL[body.kind]) return NextResponse.json({ sent: false }, { status: 400 });
 
   const now = Date.now();
   if (now - windowStart > 3600_000) {
