@@ -563,3 +563,4 @@ AI 채점도 같은 목록을 기준으로 설명 용어를 맞춰서 사용합�
   - Vercel 환경변수 `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`(+선택 `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID`)가 있으면 페더레이션, 없으면 `ANTHROPIC_API_KEY`. 페더레이션이 실패해도 API 키가 있으면 그걸로 이어서 채점
   - 관리자 설정 > "AI 연결 확인"(/api/ai-auth-check, 관리자만): 실제로 접속해 어떤 방법으로 로그인됐는지 확인(모델 목록 1개만 불러와 AI 요금 없음)
   - Anthropic Console 쪽: 서비스 계정 + 발급처(Vercel 팀 발급처 `https://oidc.vercel.com/<팀>`, 토큰 최대 수명 2시간 이상으로) + 규칙(sub = `owner:<팀>:project:<프로젝트>:environment:production`, 범위 workspace:inference)
+- "AI 연결 확인"에 Vercel 신분증 내용(발급처 iss, 주체 sub, 대상 aud, 유효시간) 표시 — 서명은 빼고. Anthropic Console 발급처·규칙과 비교해 페더레이션 실패 원인 찾기용
