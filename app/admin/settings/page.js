@@ -10,6 +10,54 @@ import { withTimeout } from "@/lib/withTimeout";
 import LoadingDots from "@/components/LoadingDots";
 import { DEFAULT_TERM_LABEL, loadSiteSettings, saveSiteSettings } from "@/lib/siteSettings";
 import { DEFAULT_MAX_GENERATE_CHARS, DEFAULT_MAX_GRADE_CHARS, MIN_MAX_CHARS, RECOMMENDED_MAX } from "@/lib/aiLimits";
+import { adminFetch } from "@/lib/adminFetch";
+
+// "AI 연결 확인": 지금 Claude API에 페더레이션/API 키 중 무엇으로 로그인되는지 서버에서 실제로 확인
+function AuthCheck() {
+  const [state, setState] = useState(null); // null | "checking" | 결과
+  async function check() {
+    setState("checking");
+    try {
+      const res = await adminFetch("/api/ai-auth-check", { method: "POST" });
+      setState(await res.json());
+    } catch (err) {
+      setState({ ok: false, message: err.message });
+    }
+  }
+  const modeLabel = { federation: "워크로드 아이덴티티 페더레이션 (저장된 키 없음)", apiKey: "API 키 (ANTHROPIC_API_KEY)" };
+  return (
+    <div className="card">
+      <p className="muted" style={{ marginBottom: 12 }}>
+        Claude API에 실제로 접속해 보고 어떤 방법으로 로그인됐는지 알려 줘요. AI 요금은 들지 않아요.
+      </p>
+      <button type="button" className="btn btn-accent" onClick={check} disabled={state === "checking"}>
+        {state === "checking" ? "확인 중..." : "AI 연결 확인"}
+      </button>
+      {state && state !== "checking" && (
+        <div className={`feedback ${state.ok ? "correct" : "incorrect"}`}>
+          <p style={{ margin: 0 }}>
+            <b>{state.ok ? "연결됨" : "연결 안 됨"}</b>
+            {state.mode && ` · 로그인 방법: ${modeLabel[state.mode] || state.mode}`}
+          </p>
+          {state.federationConfigured === false && state.ok && (
+            <p className="muted" style={{ margin: "6px 0 0" }}>페더레이션 값이 Vercel에 없어서 API 키를 쓰고 있어요.</p>
+          )}
+          {state.federationError && (
+            <p className="error-text" style={{ margin: "6px 0 0" }}>
+              페더레이션은 실패해서 API 키로 대신 접속했어요: {state.federationError}
+            </p>
+          )}
+          {!state.ok && state.message && (
+            <p className="error-text" style={{ margin: "6px 0 0", wordBreak: "break-all" }}>
+              {state.status ? `(${state.status}) ` : ""}
+              {state.message}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 // AI 답변 최대 글자 수 한 칸 (입력 → 저장 버튼)
 function LimitField({ id, label, desc, value, def, recommended, onSave }) {
@@ -271,6 +319,11 @@ export default function AdminSettings() {
             경우엔 이 설정과 무관합니다. 저장은 즉시 반영되며 재배포가 필요 없습니다.
           </p>
         </div>
+      </div>
+
+      <div className="section">
+        <h1>AI 연결 확인</h1>
+        <AuthCheck />
       </div>
 
       <div className="section">

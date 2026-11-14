@@ -556,3 +556,10 @@ AI 채점도 같은 목록을 기준으로 설명 용어를 맞춰서 사용합�
 - 재채점을 객관적으로: 이전 채점 결과는 AI에 보여 주지 않고 처음부터 다시 채점, 학생 사유는 "어디를 다시 볼지"만 알려 주는 참고(주장·요구는 근거 아님, 틀리면 분명히 틀렸다고). 맞든 틀리든 설명은 "재채점 근거:"로 시작해 학생 답을 인용하며 문법 규칙·문맥으로 설명
 - 재채점한 문제에는 작은 "재채점" 표시 + "이전 n점 → m점 (그대로)" + 요청 사유
 - AI로 문제를 만드는 동안(문제 만들기·논술형·번역·밑줄·대화문) 버튼 아래에 "만드는 중… 보통 10~40초" + 문제 카드 모양 스켈레톤
+
+## v31 (Claude API 페더레이션 로그인)
+- Claude API 로그인을 API 키 대신 워크로드 아이덴티티 페더레이션(WIF)으로 할 수 있게 (lib/anthropicAuth.js)
+  - Vercel이 함수마다 주는 OIDC 토큰(@vercel/oidc)을 Anthropic `POST /v1/oauth/token`(jwt-bearer)으로 짧은 출입증으로 바꿔 `Authorization: Bearer`로 사용, 만료 5분 전 자동 갱신, 동시 요청은 교환 1번
+  - Vercel 환경변수 `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`(+선택 `ANTHROPIC_SERVICE_ACCOUNT_ID`, `ANTHROPIC_WORKSPACE_ID`)가 있으면 페더레이션, 없으면 `ANTHROPIC_API_KEY`. 페더레이션이 실패해도 API 키가 있으면 그걸로 이어서 채점
+  - 관리자 설정 > "AI 연결 확인"(/api/ai-auth-check, 관리자만): 실제로 접속해 어떤 방법으로 로그인됐는지 확인(모델 목록 1개만 불러와 AI 요금 없음)
+  - Anthropic Console 쪽: 서비스 계정 + 발급처(Vercel 팀 발급처 `https://oidc.vercel.com/<팀>`, 토큰 최대 수명 2시간 이상으로) + 규칙(sub = `owner:<팀>:project:<프로젝트>:environment:production`, 범위 workspace:inference)
