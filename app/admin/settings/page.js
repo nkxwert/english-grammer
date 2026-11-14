@@ -47,6 +47,24 @@ function AuthCheck() {
               페더레이션은 실패해서 API 키로 대신 접속했어요: {state.federationError}
             </p>
           )}
+          {state.vercelToken && (
+            <div className="muted" style={{ margin: "8px 0 0", fontSize: 13, wordBreak: "break-all" }}>
+              <b>Vercel 신분증 내용</b> (Anthropic Console의 발급처·규칙과 글자 하나까지 같아야 해요)
+              {state.vercelToken.error ? (
+                <div className="error-text">{state.vercelToken.error}</div>
+              ) : (
+                <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                  <li>발급처(iss): {state.vercelToken.iss}</li>
+                  <li>주체(sub): {state.vercelToken.sub}</li>
+                  <li>대상(aud): {Array.isArray(state.vercelToken.aud) ? state.vercelToken.aud.join(", ") : state.vercelToken.aud}</li>
+                  <li>
+                    유효시간: {state.vercelToken.lifetimeMinutes}분
+                    {state.vercelToken.lifetimeMinutes > 60 && " (Console 발급처의 최대 토큰 수명이 이보다 길어야 해요)"}
+                  </li>
+                </ul>
+              )}
+            </div>
+          )}
           {!state.ok && state.message && (
             <p className="error-text" style={{ margin: "6px 0 0", wordBreak: "break-all" }}>
               {state.status ? `(${state.status}) ` : ""}

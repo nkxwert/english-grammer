@@ -1,6 +1,26 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/serverAuth";
+import { getVercelOidcToken } from "@vercel/oidc";
 import { anthropicAuth, federationConfigured } from "@/lib/anthropicAuth";
+
+// Vercel 신분증(OIDC 토큰)의 내용만 꺼냄 (서명은 빼고). Anthropic 규칙과 맞는지 비교용
+async function vercelTokenInfo() {
+  try {
+    const jwt = await getVercelOidcToken();
+    const part = String(jwt).split(".")[1] || "";
+    const claims = JSON.parse(Buffer.from(part.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"));
+    return {
+      iss: claims.iss,
+      sub: claims.sub,
+      aud: claims.aud,
+      environment: claims.environment,
+      lifetimeMinutes: claims.exp && claims.iat ? Math.round((claims.exp - claims.iat) / 60) : null,
+      hasJti: !!claims.jti,
+    };
+  } catch (err) {
+    return { error: `Vercel 신분증을 받지 못했어요: ${err.message} (Vercel 프로젝트에서 OIDC Federation이 켜져 있는지 확인)` };
+  }
+}
 
 export const maxDuration = 30;
 
@@ -11,6 +31,7 @@ export async function POST(request) {
   if (blocked) return blocked;
 
   const result = { federationConfigured: federationConfigured(), apiKeyConfigured: !!process.env.ANTHROPIC_API_KEY };
+  if (result.federationConfigured) result.vercelToken = await vercelTokenInfo();
   let auth;
   try {
     auth = await anthropicAuth({ force: true });
