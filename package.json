@@ -8,6 +8,7 @@
     "start": "next start"
   },
   "dependencies": {
+    "@vercel/oidc": "^4.0.9",
     "firebase": "^10.12.4",
     "next": "15.5.9",
     "react": "^19.0.0",

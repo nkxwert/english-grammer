@@ -5,7 +5,7 @@ Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니�
 ## 프로젝트 개요
 - 한국 고등학교(고1) 영어 영작/문법 연습 웹앱. 학생은 로그인 없이 이름+학번으로 풀이, 선생님은 관리자 로그인.
 - 스택: Next.js 15.5 (App Router, JavaScript, 모두 클라이언트 컴포넌트 위주), Firebase (Firestore + Auth), Vercel 배포.
-- AI: `lib/aiClient.js`의 `callAI(system, user, {maxTokens})`. 기본 Claude Haiku 4.5, Firestore `settings/ai`의 `provider`로 Gemini 전환 가능. 재시도/타임아웃 포함.
+- AI: `lib/aiClient.js`의 `callAI(system, user, {maxTokens})`. 로그인은 `lib/anthropicAuth.js`(Vercel OIDC → WIF 페더레이션 우선, 없거나 실패하면 ANTHROPIC_API_KEY). 기본 Claude Haiku 4.5, Firestore `settings/ai`의 `provider`로 Gemini 전환 가능. 재시도/타임아웃 포함.
 - 배포: https://english-grammer-zeta.vercel.app , GitHub `nkxwert/english-grammer` (main 브랜치 push → Vercel 자동 배포).
 - 관리자 아이디 `seohaeadmin` → 내부적으로 `seohaeadmin@admin.internal` (비밀번호는 Firebase 콘솔에서만 관리, 코드/문서에 넣지 말 것).
 
