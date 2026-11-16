@@ -1,0 +1,100 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { collection, getDocs } from "firebase/firestore";
+import { db } from "@/lib/firebase";
+import { readWithRecovery } from "@/lib/firestoreRead";
+import { sortLessons } from "@/lib/sortByOrder";
+import { examLabel, examOf } from "@/lib/examTerm";
+import { useExam, useExamColor } from "@/lib/useExam";
+import { GAME_TYPES, levelLabel } from "@/lib/gameScoring";
+import { trackUsage } from "@/lib/usage";
+import ExamSwitch from "@/components/ExamSwitch";
+import LoadingDots from "@/components/LoadingDots";
+
+export default function GamesHome() {
+  const [games, setGames] = useState(undefined);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    trackUsage("visit");
+    (async () => {
+      try {
+        const snap = await readWithRecovery(() => getDocs(collection(db, "games")));
+        setGames(
+          snap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .filter((g) => !g.hidden && Array.isArray(g.items) && g.items.length > 0)
+            .sort(sortLessons)
+        );
+      } catch (err) {
+        console.error(err);
+        setError("게임 목록을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");
+        setGames([]);
+      }
+    })();
+  }, []);
+
+  const [exam, setExam] = useExam(games || null);
+  useExamColor(games ? exam : null);
+
+  if (games === undefined) return <LoadingDots full label="게임 목록을 불러오는 중" />;
+
+  const shown = games.filter((g) => examOf(g) === exam);
+  const counts = {
+    final: games.filter((g) => examOf(g) === "final").length,
+    midterm: games.filter((g) => examOf(g) === "midterm").length,
+  };
+
+  return (
+    <div className="page fade-in">
+      <div className="topbar topbar-exam">
+        <div className="brand">영작 연습장</div>
+        <ExamSwitch exam={exam} onChange={setExam} counts={counts} />
+        <div className="actions">
+          <Link href="/">← 홈</Link>
+        </div>
+      </div>
+
+      <header className="hero">
+        <div className="hero-eyebrow">
+          게임 <span className="game-beta">beta</span>
+        </div>
+        <h1 className="hero-title">
+          <span className="hero-exam">{examLabel(exam)}</span> 게임
+        </h1>
+        <p className="muted">혼자 풀고 점수를 올려 랭킹에 도전해 보세요. 빠르고 정확할수록 점수가 커요.</p>
+      </header>
+
+      {error && <p className="error-text">{error}</p>}
+      {GAME_TYPES.map((t) => {
+        const list = shown.filter((g) => (g.type === "grammar" ? "grammar" : "speed") === t.key);
+        return (
+          <section className="section" key={t.key}>
+            <h2 className="game-type-title">
+              {t.key === "speed" ? "⚡" : "🃏"} {t.label} <span className="muted game-type-desc">{t.desc}</span>
+            </h2>
+            {list.length === 0 ? (
+              <p className="home-empty">{examLabel(exam)} {t.label} 게임이 아직 없어요.</p>
+            ) : (
+              <div className="home-list">
+                {list.map((g) => (
+                  <Link key={g.id} href={`/games/${g.id}`} className="home-item">
+                    <div className="home-item-main">
+                      <div className="home-item-title">{g.title}</div>
+                      <div className="home-item-sub">
+                        난이도 {levelLabel(g.level)} · 문제 {g.items.length}개
+                      </div>
+                    </div>
+                    <span className="home-item-go">도전하기</span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+}

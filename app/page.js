@@ -223,6 +223,17 @@ export default function Home() {
         ))}
       </div>
 
+      <Link href="/games" className="game-banner">
+        <span className="game-banner-icon" aria-hidden="true">🎮</span>
+        <span className="game-banner-main">
+          <span className="game-banner-title">
+            게임 <span className="game-beta">beta</span>
+          </span>
+          <span className="game-banner-sub">스피드 영작 · 문법 카드 — 랭킹에 도전!</span>
+        </span>
+        <span className="home-item-go">하러 가기</span>
+      </Link>
+
       <section className="section fade-in" key={`${exam}-${tab}`}>
         {loadError && tab !== "analyze" ? (
           <p className="error-text">{loadError}</p>

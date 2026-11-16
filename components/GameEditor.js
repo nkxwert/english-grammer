@@ -1,0 +1,354 @@
+"use client";
+
+import { useState } from "react";
+import { adminFetch } from "@/lib/adminFetch";
+import { EXAM_TERMS, ExamContext } from "@/lib/examTerm";
+import { GAME_DEFAULTS, GAME_LEVELS, GAME_TYPES, MAX_GAME_ITEMS } from "@/lib/gameScoring";
+import { GenerateSkeleton } from "@/components/Skeleton";
+import PassagePicker from "@/components/PassagePicker";
+
+function newId() {
+  return crypto.randomUUID();
+}
+
+function emptyItem(type) {
+  return type === "speed"
+    ? { id: newId(), korean: "", answer: "", alternatives: [] }
+    : { id: newId(), sentence: "", korean: "", highlight: "", answer: "", wrongs: ["", "", ""], explanation: "" };
+}
+
+// 게임 만들기·수정 공용 폼. onSave(data)
+export default function GameEditor({ initial, onSave, saving, saveError, saveLabel = "저장" }) {
+  const [title, setTitle] = useState(initial.title || "");
+  const [type, setType] = useState(initial.type || "speed");
+  const [exam, setExam] = useState(initial.exam || "final");
+  const [level, setLevel] = useState(initial.level || "mid");
+  const [showSeconds, setShowSeconds] = useState(initial.showSeconds ?? GAME_DEFAULTS.speed.showSeconds);
+  const [answerSeconds, setAnswerSeconds] = useState(initial.answerSeconds ?? GAME_DEFAULTS[initial.type || "speed"].answerSeconds);
+  const [items, setItems] = useState(initial.items || []);
+  const [hidden, setHidden] = useState(initial.hidden === true);
+  const typeLocked = (initial.items || []).length > 0 && !!initial.id; // 저장된 게임은 종류를 못 바꿈 (문제 모양이 달라서)
+
+  // AI 생성
+  const [count, setCount] = useState(10);
+  const [topic, setTopic] = useState("");
+  const [passage, setPassage] = useState("");
+  const [instruction, setInstruction] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState("");
+  const [formError, setFormError] = useState("");
+
+  function changeType(t) {
+    if (t === type) return;
+    if (items.length && !window.confirm("게임 종류를 바꾸면 지금 문제가 모두 지워져요. 바꿀까요?")) return;
+    setType(t);
+    setItems([]);
+    setAnswerSeconds(GAME_DEFAULTS[t].answerSeconds);
+    if (t === "speed") setShowSeconds(GAME_DEFAULTS.speed.showSeconds);
+  }
+
+  function update(id, patch) {
+    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+  }
+
+  function move(id, dir) {
+    setItems((prev) => {
+      const i = prev.findIndex((it) => it.id === id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= prev.length) return prev;
+      const a = [...prev];
+      [a[i], a[j]] = [a[j], a[i]];
+      return a;
+    });
+  }
+
+  async function generate() {
+    setGenError("");
+    const room = MAX_GAME_ITEMS - items.length;
+    if (room <= 0) {
+      setGenError(`문제는 최대 ${MAX_GAME_ITEMS}개까지예요.`);
+      return;
+    }
+    setGenerating(true);
+    try {
+      const res = await adminFetch("/api/generate-game", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type, level, count: Math.min(count, room), topic, passage, customInstruction: instruction }),
+      });
+      let data;
+      try {
+        data = await res.json();
+      } catch {
+        throw new Error(`응답을 받지 못했어요 (상태 코드 ${res.status}). 개수를 줄여 다시 시도해 보세요.`);
+      }
+      if (!res.ok) throw new Error(data.error || `오류 (${res.status})`);
+      const made = (Array.isArray(data.items) ? data.items : []).map((it) =>
+        type === "speed"
+          ? { id: newId(), korean: String(it.korean || ""), answer: String(it.answer || ""), alternatives: (it.alternatives || []).map(String) }
+          : {
+              id: newId(),
+              sentence: String(it.sentence || ""),
+              korean: String(it.korean || ""),
+              highlight: String(it.highlight || ""),
+              answer: String(it.answer || ""),
+              wrongs: [...(it.wrongs || []).map(String), "", "", ""].slice(0, 3),
+              explanation: String(it.explanation || ""),
+            }
+      );
+      setItems((prev) => [...prev, ...made].slice(0, MAX_GAME_ITEMS));
+    } catch (err) {
+      setGenError(err.message);
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  function submit(e) {
+    e.preventDefault();
+    setFormError("");
+    if (!title.trim()) return setFormError("게임 제목을 입력해 주세요.");
+    const cleaned =
+      type === "speed"
+        ? items
+            .map((it) => ({ ...it, korean: it.korean.trim(), answer: it.answer.trim(), alternatives: it.alternatives.map((s) => s.trim()).filter(Boolean) }))
+            .filter((it) => it.korean || it.answer)
+        : items
+            .map((it) => ({
+              ...it,
+              sentence: it.sentence.trim(),
+              korean: it.korean.trim(),
+              highlight: it.highlight.trim(),
+              answer: it.answer.trim(),
+              wrongs: it.wrongs.map((w) => w.trim()),
+              explanation: it.explanation.trim(),
+            }))
+            .filter((it) => it.sentence || it.answer);
+    const bad = cleaned.findIndex((it) =>
+      type === "speed" ? !it.korean || !it.answer : !it.sentence || !it.answer || it.wrongs.filter(Boolean).length < 1
+    );
+    if (bad !== -1) {
+      return setFormError(
+        type === "speed"
+          ? `${bad + 1}번 문제: 한국어와 정답을 모두 적어 주세요.`
+          : `${bad + 1}번 문제: 문장, 정답 카드, 오답 카드(1개 이상)를 적어 주세요.`
+      );
+    }
+    if (!cleaned.length) return setFormError("문제를 1개 이상 만들어 주세요.");
+    onSave({
+      title: title.trim(),
+      type,
+      exam,
+      level,
+      showSeconds: type === "speed" ? Math.max(1, Math.min(60, Number(showSeconds) || 4)) : 0,
+      answerSeconds: Math.max(5, Math.min(120, Number(answerSeconds) || 20)),
+      items: cleaned,
+      hidden,
+    });
+  }
+
+  return (
+    <ExamContext.Provider value={exam}>
+      <form onSubmit={submit}>
+        <div className="card">
+          <div className="field">
+            <label>게임 제목</label>
+            <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="예: 3과 스피드 영작" maxLength={100} />
+          </div>
+          <div className="field">
+            <label>게임 종류</label>
+            <div className="game-seg">
+              {GAME_TYPES.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  disabled={typeLocked && t.key !== type}
+                  className={type === t.key ? "btn btn-accent" : "btn btn-outline"}
+                  onClick={() => changeType(t.key)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <p className="muted" style={{ marginTop: 6 }}>{GAME_TYPES.find((t) => t.key === type)?.desc}</p>
+          </div>
+          <div className="game-form-row">
+            <div className="field">
+              <label>시험</label>
+              <div className="game-seg">
+                {EXAM_TERMS.map((t) => (
+                  <button key={t.key} type="button" className={exam === t.key ? "btn btn-accent" : "btn btn-outline"} onClick={() => setExam(t.key)}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="field">
+              <label>난이도</label>
+              <div className="game-seg">
+                {GAME_LEVELS.map((l) => (
+                  <button key={l.key} type="button" className={level === l.key ? "btn btn-accent" : "btn btn-outline"} onClick={() => setLevel(l.key)}>
+                    {l.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="game-form-row">
+            {type === "speed" && (
+              <div className="field">
+                <label>한국어 보여 주는 시간 (초)</label>
+                <input type="number" min={1} max={60} value={showSeconds} onChange={(e) => setShowSeconds(e.target.value)} />
+              </div>
+            )}
+            <div className="field">
+              <label>문제당 제한 시간 (초)</label>
+              <input type="number" min={5} max={120} value={answerSeconds} onChange={(e) => setAnswerSeconds(e.target.value)} />
+            </div>
+          </div>
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 400 }}>
+            <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} />
+            학생에게 숨기기
+          </label>
+        </div>
+
+        <div className="card">
+          <h3>AI로 문제 만들기</h3>
+          <p className="muted" style={{ marginBottom: 12 }}>
+            위에서 고른 난이도({GAME_LEVELS.find((l) => l.key === level)?.label})에 맞춰 만들어요. 만든 뒤 아래에서 고칠 수 있어요.
+          </p>
+          <div className="game-form-row">
+            <div className="field">
+              <label>개수</label>
+              <input type="number" min={1} max={20} value={count} onChange={(e) => setCount(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} />
+            </div>
+            <div className="field" style={{ flex: 3 }}>
+              <label>주제 (선택)</label>
+              <input type="text" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="예: 환경 보호, 학교 축제" maxLength={200} />
+            </div>
+          </div>
+          <div className="field">
+            <label>지문 (선택 — 넣으면 지문 내용으로 만들어요)</label>
+            <div style={{ marginBottom: 8 }}>
+              <PassagePicker onSelect={(content) => setPassage(content)} />
+            </div>
+            <textarea value={passage} onChange={(e) => setPassage(e.target.value)} rows={4} placeholder="영어 지문을 붙여 넣거나 즐겨찾기에서 가져오세요." />
+          </div>
+          <div className="field">
+            <label>요청사항 (선택)</label>
+            <input type="text" value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="예: 관계대명사 위주로" maxLength={500} />
+          </div>
+          <button type="button" className="btn btn-accent" onClick={generate} disabled={generating}>
+            {generating ? "만드는 중..." : `문제 ${count}개 만들기`}
+          </button>
+          {genError && <p className="error-text" style={{ marginTop: 8 }}>{genError}</p>}
+          {generating && <div style={{ marginTop: 16 }}><GenerateSkeleton label="AI가 게임 문제를 만드는 중이에요" count={2} /></div>}
+        </div>
+
+        <div className="section" style={{ marginTop: 24 }}>
+          <h3>
+            문제 {items.length}개 <span className="muted">(최대 {MAX_GAME_ITEMS}개)</span>
+          </h3>
+          {items.map((it, i) => (
+            <div className="card game-item-edit" key={it.id}>
+              <div className="game-item-head">
+                <strong>{i + 1}번</strong>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => move(it.id, -1)} disabled={i === 0} aria-label="위로">
+                    ↑
+                  </button>
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => move(it.id, 1)} disabled={i === items.length - 1} aria-label="아래로">
+                    ↓
+                  </button>
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => setItems((p) => p.filter((x) => x.id !== it.id))}>
+                    삭제
+                  </button>
+                </div>
+              </div>
+              {type === "speed" ? (
+                <>
+                  <div className="field">
+                    <label>한국어 (학생에게 잠깐 보여 줌)</label>
+                    <input type="text" value={it.korean} onChange={(e) => update(it.id, { korean: e.target.value })} maxLength={300} />
+                  </div>
+                  <div className="field">
+                    <label>정답 영어</label>
+                    <input type="text" value={it.answer} onChange={(e) => update(it.id, { answer: e.target.value })} maxLength={300} />
+                  </div>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>다른 정답 (한 줄에 하나, 선택)</label>
+                    <textarea
+                      rows={2}
+                      value={it.alternatives.join("\n")}
+                      onChange={(e) => update(it.id, { alternatives: e.target.value.split("\n") })}
+                      style={{ minHeight: 56 }}
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="field">
+                    <label>영어 문장</label>
+                    <input type="text" value={it.sentence} onChange={(e) => update(it.id, { sentence: e.target.value })} maxLength={300} />
+                  </div>
+                  <div className="game-form-row">
+                    <div className="field">
+                      <label>해석 (선택)</label>
+                      <input type="text" value={it.korean} onChange={(e) => update(it.id, { korean: e.target.value })} maxLength={300} />
+                    </div>
+                    <div className="field">
+                      <label>강조할 부분 (선택, 문장 속 글자 그대로)</label>
+                      <input type="text" value={it.highlight} onChange={(e) => update(it.id, { highlight: e.target.value })} maxLength={100} />
+                    </div>
+                  </div>
+                  <div className="field">
+                    <label>정답 카드 (문장에 쓰인 문법)</label>
+                    <input type="text" value={it.answer} onChange={(e) => update(it.id, { answer: e.target.value })} maxLength={60} />
+                  </div>
+                  <div className="field">
+                    <label>오답 카드 3개</label>
+                    <div className="game-form-row">
+                      {[0, 1, 2].map((k) => (
+                        <input
+                          key={k}
+                          type="text"
+                          value={it.wrongs[k] || ""}
+                          maxLength={60}
+                          onChange={(e) => {
+                            const w = [...it.wrongs];
+                            w[k] = e.target.value;
+                            update(it.id, { wrongs: w });
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="field" style={{ marginBottom: 0 }}>
+                    <label>해설 (선택)</label>
+                    <input type="text" value={it.explanation} onChange={(e) => update(it.id, { explanation: e.target.value })} maxLength={400} />
+                  </div>
+                </>
+              )}
+            </div>
+          ))}
+          <button
+            type="button"
+            className="btn btn-outline"
+            style={{ marginTop: 12 }}
+            disabled={items.length >= MAX_GAME_ITEMS}
+            onClick={() => setItems((p) => [...p, emptyItem(type)])}
+          >
+            + 문제 직접 추가
+          </button>
+        </div>
+
+        <div style={{ marginTop: 24 }}>
+          {(formError || saveError) && <p className="error-text" style={{ marginBottom: 8 }}>{formError || saveError}</p>}
+          <button type="submit" className="btn" disabled={saving || generating}>
+            {saving ? "저장 중..." : saveLabel}
+          </button>
+        </div>
+      </form>
+    </ExamContext.Provider>
+  );
+}
