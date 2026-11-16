@@ -71,6 +71,39 @@ service cloud.firestore {
         && validVisits();
     }
 
+    // 게임 (beta): 학생이 로그인 없이 플레이하므로 읽기 공개, 만들기·수정은 관리자만
+    match /games/{gameId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // 게임 랭킹 기록: 학생이 로그인 없이 점수를 남김 (정해진 항목·범위만).
+    // 랭킹을 보여 줘야 해서 읽기는 공개 (이름·학번 앞자리만 저장). 수정/삭제는 관리자만
+    match /gameScores/{scoreId} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly([
+          'gameId', 'name', 'numberMasked', 'score', 'correct', 'total', 'createdAt'])
+        && request.resource.data.keys().hasAll([
+          'gameId', 'name', 'numberMasked', 'score', 'correct', 'total', 'createdAt'])
+        && shortString(request.resource.data.gameId, 128)
+        && exists(/databases/$(database)/documents/games/$(request.resource.data.gameId))
+        && shortString(request.resource.data.name, 20)
+        && request.resource.data.name.size() > 0
+        && shortString(request.resource.data.numberMasked, 10)
+        && request.resource.data.score is int
+        && request.resource.data.score >= 0
+        && request.resource.data.score <= 100000
+        && request.resource.data.total is int
+        && request.resource.data.total >= 1
+        && request.resource.data.total <= 50
+        && request.resource.data.correct is int
+        && request.resource.data.correct >= 0
+        && request.resource.data.correct <= request.resource.data.total
+        && request.resource.data.score <= request.resource.data.total * 1300
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if isAdmin();
+    }
+
     // 지문 즐겨찾기: 학생 "지문 분석"에서 지문을 골라 보므로 읽기는 공개,
     // 추가/수정/삭제는 관리자만
     match /passages/{passageId} {
