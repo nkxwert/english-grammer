@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { blankCorrect, displayName, levelMultiplier, roundPoints, runningRank, shuffle, splitMarked } from "@/lib/gameScoring";
-import { TimeBar, useCountdown } from "@/components/GamePlay";
+import { CORRECT_SIMILARITY, bestMatch, blankCorrect, displayName, levelMultiplier, roundPoints, runningRank, shuffle, splitMarked } from "@/lib/gameScoring";
+import { DiffView, SpeedRound, TimeBar, useCountdown } from "@/components/GamePlay";
 
 const CIRCLED = ["①", "②", "③", "④", "⑤"];
 const CARD_MARKS = ["▲", "◆", "●", "■"];
@@ -142,21 +142,43 @@ function correctText(item) {
   return item.answer;
 }
 
+// 스피드 영작 채점: 정답·다른 정답 중 가장 비슷한 것과 단어 단위 비교
+function gradeSpeed(item, typed) {
+  const m = bestMatch(typed || "", [item.answer, ...item.alternatives]);
+  const correct = m.similarity >= CORRECT_SIMILARITY && m.diff.every((d) => d.kind === "ok" || d.kind === "typo");
+  return { correct, similarity: m.similarity, diff: m.diff, matched: m.answer };
+}
+
 function Feedback({ item, result, onNext, nextLabel, children }) {
   const btnRef = useRef(null);
   useEffect(() => {
     btnRef.current?.focus();
   }, []);
+  const isSpeed = item.kind === "speed";
+  const close = isSpeed && !result.correct && result.similarity >= 0.4;
   return (
-    <div className={`game-feedback ${result.correct ? "good" : "bad"} pop-in`}>
+    <div className={`game-feedback ${result.correct ? "good" : close ? "mid" : "bad"} pop-in`}>
       <div className="game-feedback-top">
-        <span className="game-feedback-badge">{result.correct ? "정답!" : result.picked === null ? "시간 초과" : "오답"}</span>
+        <span className="game-feedback-badge">
+          {result.correct ? "정답!" : close ? "아깝다!" : result.picked === null ? "시간 초과" : "오답"}
+        </span>
         <span className="game-feedback-pts">+{result.points.toLocaleString()}</span>
       </div>
+      {isSpeed && (
+        <>
+          <p className="muted" style={{ margin: "6px 0 2px" }}>
+            {item.korean} · 비슷한 정도 {Math.round(result.similarity * 100)}%
+          </p>
+          {String(result.picked || "").trim() ? <DiffView diff={result.diff} /> : <p className="game-diff muted">(답을 쓰지 않았어요)</p>}
+        </>
+      )}
       <p className="game-answer">
-        <span className="muted">정답</span> {correctText(item)}
+        <span className="muted">정답</span> {isSpeed ? result.matched : correctText(item)}
       </p>
-      {item.korean && <p className="muted" style={{ marginTop: 4 }}>{item.korean}</p>}
+      {isSpeed && item.alternatives.length > 0 && result.matched === item.answer && (
+        <p className="muted" style={{ marginTop: 2 }}>다른 정답: {item.alternatives.join(" / ")}</p>
+      )}
+      {!isSpeed && item.korean && <p className="muted" style={{ marginTop: 4 }}>{item.korean}</p>}
       {item.explanation && <p style={{ marginTop: 4 }}>{item.explanation}</p>}
       {children}
       <button ref={btnRef} type="button" className="btn btn-accent game-next" onClick={onNext}>
@@ -284,13 +306,18 @@ export default function BattlePlay({ game, level, nickname, items, others, onFin
   const item = items[index];
   const last = index === items.length - 1;
 
+  const isSpeed = item.kind === "speed";
+  const limit = isSpeed ? game.speedSeconds : game.answerSeconds;
+
   function answer(picked, remaining) {
-    const correct = isCorrect(item, picked);
+    const graded = isSpeed ? gradeSpeed(item, picked) : { correct: isCorrect(item, picked) };
+    const correct = graded.correct;
+    const accuracy = isSpeed ? graded.similarity : correct ? 1 : 0;
     const streak = correct ? my.streak + 1 : 0;
-    const points = Math.round(roundPoints({ accuracy: correct ? 1 : 0, remaining, limit: game.answerSeconds, streak }) * mult);
+    const points = Math.round(roundPoints({ accuracy, remaining, limit, streak }) * mult);
     setPrevScore(my.score);
     setMy({ score: my.score + points, correct: my.correct + (correct ? 1 : 0), streak });
-    setCurrent({ picked, correct, points });
+    setCurrent({ picked, points, ...graded });
   }
 
   function goNext() {
@@ -313,7 +340,11 @@ export default function BattlePlay({ game, level, nickname, items, others, onFin
         rank={runningRank(others, my.score)}
         players={others.length + 1}
       />
-      <QuizTurn key={`q-${index}`} item={item} limit={game.answerSeconds} onAnswer={answer} picked={current ? current.picked : undefined} />
+      {isSpeed ? (
+        <SpeedRound key={`q-${index}`} item={item} showSeconds={Math.min(game.showSeconds, limit)} answerSeconds={limit} onAnswer={answer} />
+      ) : (
+        <QuizTurn key={`q-${index}`} item={item} limit={limit} onAnswer={answer} picked={current ? current.picked : undefined} />
+      )}
       {current && (
         <Feedback key={`f-${index}`} item={item} result={current} onNext={goNext} nextLabel={last ? "결과 보기" : "다음 문제 →"}>
           <MiniBoard others={others} nickname={nickname} fromScore={prevScore} toScore={my.score} />

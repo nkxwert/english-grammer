@@ -122,6 +122,9 @@ ${source}
 }
 
 const KIND_RULES = {
+  speed: `"speed" (스피드 영작): 한국어 문장을 몇 초 보고 기억해서 영어로 쓰기.
+  { "kind": "speed", "korean": "자연스러운 한국어 한 문장 (영어 정답의 내용·구조가 드러나게)", "answer": "정답 영어 한 문장", "alternatives": ["뜻과 문법이 맞는 다른 정답 (0~2개)"] }
+  - 고유명사·숫자는 되도록 피함.`,
   card: `"card" (문법 카드): 영어 문장 하나에 쓰인 핵심 문법을 카드 4장 중 고르기.
   { "kind": "card", "sentence": "영어 문장", "korean": "해석", "highlight": "문법이 드러나는 부분(문장 속 글자 그대로 2~6단어)", "answer": "정답 문법 이름(학교 문법 용어, 짧게. 예: 현재완료 (계속), 관계대명사 which (계속적 용법), 분사구문 (이유))", "wrongs": ["오답1", "오답2", "오답3"], "explanation": "왜 정답인지 1~2문장" }
   - wrongs는 헷갈리지만 이 문장에는 쓰이지 않은 문법이어야 함.`,
@@ -179,6 +182,13 @@ ${kinds.map((k) => KIND_RULES[k]).join("\n\n")}
 // AI가 만든 문제 하나 검사·정리 (형식이 틀리면 null)
 function cleanQuiz(it, level) {
   const kind = it?.kind;
+  if (kind === "speed") {
+    const korean = clean(it?.korean, 300);
+    const answer = clean(it?.answer, 300);
+    if (!korean || !answer) return null;
+    const alternatives = (Array.isArray(it?.alternatives) ? it.alternatives : []).map((s) => clean(s, 300)).filter(Boolean).slice(0, 3);
+    return { kind, level, sentence: "", korean, answer, alternatives, explanation: clean(it?.explanation, 400) };
+  }
   const sentence = clean(it?.sentence, 300);
   const base = { kind, level, sentence, korean: clean(it?.korean, 300), explanation: clean(it?.explanation, 400) };
   if (!sentence) return null;

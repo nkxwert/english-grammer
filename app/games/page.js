@@ -44,16 +44,20 @@ export default function GamesHome() {
   const [exam, setExam] = useExam(games || null);
   useExamColor(games ? exam : null);
 
-  // "문법 배틀만" 설정: 지금 시험의 문법 배틀(관리자 목록 맨 위)로 바로 들어감
-  const battleTarget =
-    games && gamesMode === "battle" ? games.find((g) => g.type === "battle" && examOf(g) === exam) : null;
+  // "문법 배틀만" 설정: 지금 시험의 문법 배틀이 하나면 바로 들어가고, 2개 이상이면 목록
+  const examBattles = games ? games.filter((g) => g.type === "battle" && examOf(g) === exam) : [];
+  const [listOnly, setListOnly] = useState(false); // 게임 화면에서 "게임 목록"으로 돌아온 경우엔 바로 들어가지 않음
+  useEffect(() => {
+    setListOnly(new URLSearchParams(window.location.search).has("list"));
+  }, []);
+  const battleTarget = gamesMode === "battle" && examBattles.length === 1 && !listOnly ? examBattles[0] : null;
   useEffect(() => {
     if (battleTarget) router.replace(`/games/${battleTarget.id}`);
   }, [battleTarget?.id]);
 
   if (games === undefined || gamesMode === null || battleTarget) return <LoadingDots full label="게임을 불러오는 중" />;
 
-  if (gamesMode === "battle") {
+  if (gamesMode === "battle" && examBattles.length === 0) {
     const battleCounts = {
       final: games.filter((g) => g.type === "battle" && examOf(g) === "final").length,
       midterm: games.filter((g) => g.type === "battle" && examOf(g) === "midterm").length,
@@ -72,10 +76,11 @@ export default function GamesHome() {
     );
   }
 
-  const shown = games.filter((g) => examOf(g) === exam);
+  const visible = gamesMode === "all" ? games : games.filter((g) => g.type === "battle");
+  const shown = visible.filter((g) => examOf(g) === exam);
   const counts = {
-    final: games.filter((g) => examOf(g) === "final").length,
-    midterm: games.filter((g) => examOf(g) === "midterm").length,
+    final: visible.filter((g) => examOf(g) === "final").length,
+    midterm: visible.filter((g) => examOf(g) === "midterm").length,
   };
 
   return (
@@ -99,7 +104,7 @@ export default function GamesHome() {
       </header>
 
       {error && <p className="error-text">{error}</p>}
-      {GAME_TYPES.map((t) => {
+      {GAME_TYPES.filter((t) => gamesMode === "all" || t.key === "battle").map((t) => {
         const list = shown.filter((g) => (g.type === "grammar" || g.type === "battle" ? g.type : "speed") === t.key);
         return (
           <section className="section" key={t.key}>

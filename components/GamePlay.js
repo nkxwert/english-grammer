@@ -62,7 +62,7 @@ export function Countdown({ onDone }) {
   );
 }
 
-function DiffView({ diff }) {
+export function DiffView({ diff }) {
   return (
     <p className="game-diff">
       {diff.map((d, i) =>
@@ -93,7 +93,7 @@ function DiffView({ diff }) {
 }
 
 // ---- 스피드 영작 한 문제 ----
-function SpeedRound({ item, showSeconds, answerSeconds, onAnswer }) {
+export function SpeedRound({ item, showSeconds, answerSeconds, onAnswer }) {
   const [text, setText] = useState("");
   const [done, setDone] = useState(false);
   const left = useCountdown(!done, answerSeconds, item.id);

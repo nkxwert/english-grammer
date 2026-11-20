@@ -3312,3 +3312,5 @@ th {
 .mini-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-score { font-weight: 700; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .mini-row { transition: none; } }
+
+.rank-tabs { margin-bottom: 10px; }
