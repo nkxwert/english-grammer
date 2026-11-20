@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CORRECT_SIMILARITY, bestMatch, blankCorrect, displayName, levelMultiplier, roundPoints, runningRank, shuffle, splitMarked } from "@/lib/gameScoring";
 import { DiffView, SpeedRound, TimeBar, useCountdown } from "@/components/GamePlay";
+import { useCountUp } from "@/components/LiveLeaderboard";
 
 const CIRCLED = ["①", "②", "③", "④", "⑤"];
 const CARD_MARKS = ["▲", "◆", "●", "■"];
@@ -207,38 +208,55 @@ function QuizTurn({ item, limit, onAnswer, picked }) {
   );
 }
 
-const MINI_ROW = 40;
+const MINI_ROW = 42;
+const MINI_MAX_FRIENDS = 6;
 
-// 문제마다 나오는 작은 리더보드: 지금까지 점수로 친구들 최고 기록 사이에서 몇 위인지,
-// 내 줄이 이전 자리에서 새 자리로 올라감 (내 주변 몇 줄만)
+function reducedMotion() {
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+}
+
+// 문제마다 나오는 리더보드: 지금까지 모은 점수가 친구들 최고 기록 사이에서 몇 위인지.
+// 내 줄이 이전 자리에서 출발해 친구들을 한 명씩 제치며 올라가고(제친 친구는 한 칸씩 내려감),
+// 점수·순위 숫자도 같이 올라감
 function MiniBoard({ others, nickname, fromScore, toScore }) {
   const total = others.length + 1;
   const fromIdx = runningRank(others, fromScore);
   const toIdx = runningRank(others, toScore);
-  const [moved, setMoved] = useState(false);
+  const climbed = fromIdx - toIdx;
+  const [phase, setPhase] = useState("start"); // start → moving → done
+  const dur = reducedMotion() ? 0 : Math.min(2.4, 0.6 + 0.35 * climbed); // 올라가는 시간(초)
+
   useEffect(() => {
-    const t = setTimeout(() => setMoved(true), 350);
-    return () => clearTimeout(t);
+    const t1 = setTimeout(() => setPhase("moving"), reducedMotion() ? 0 : 450);
+    const t2 = setTimeout(() => setPhase("done"), reducedMotion() ? 0 : 450 + dur * 1000 + 100);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
   }, []);
 
-  // 보여 줄 친구 줄: 새 자리 위로 2줄, 아래로 1줄 (+ 이전 자리 근처는 아래에 1줄)
-  const lo = Math.max(0, toIdx - 2);
-  const hi = Math.min(others.length, toIdx + 2);
-  const shown = others.slice(lo, hi); // 친구들 (점수 높은 순)
-  // 내 줄 자리 (창 안에서): 움직이기 전엔 이전 자리, 창보다 아래면 맨 아래 밖에서 올라옴
-  const myFromSlot = Math.min(Math.max(fromIdx, lo) - lo, shown.length);
-  const myToSlot = toIdx - lo;
-  const mySlot = moved ? myToSlot : myFromSlot;
+  const moving = phase !== "start";
+  const score = useCountUp(toScore, { from: fromScore, duration: Math.max(400, dur * 1000), start: moving });
+  const rankNow = useCountUp(toIdx + 1, { from: fromIdx + 1, duration: Math.max(400, dur * 1000), start: moving });
+
+  // 보여 줄 친구: 새 자리 바로 위 1명부터, 제친 친구들, 이전 자리 바로 아래 1명까지 (너무 많으면 앞쪽만)
+  const lo = Math.max(0, toIdx - 1);
+  const hi = Math.min(others.length, fromIdx + 1, lo + MINI_MAX_FRIENDS);
+  const shown = others.slice(lo, hi);
+  // 이전 자리가 보이는 범위보다 아래면 맨 아래 밖에서 올라옴
+  const myStart = Math.min(fromIdx - lo, shown.length);
+  const myEnd = toIdx - lo;
   const rows = shown.length + 1;
-  const climbed = fromIdx - toIdx;
 
   return (
-    <div className="mini-board">
+    <div className={`mini-board${phase === "done" && climbed > 0 ? " climbed" : ""}`}>
       <div className="mini-board-head">
         <span>🏆 지금 내 순위</span>
         <strong className={climbed > 0 ? "up" : ""}>
-          {climbed > 0 ? `${fromIdx + 1}위 → ${toIdx + 1}위 ▲${climbed}` : `${toIdx + 1}위`}
-          <span className="muted"> / {total}명</span>
+          {climbed > 0 && phase === "done" ? (
+            <span className="mini-up pop-in">▲{climbed}</span>
+          ) : null}
+          {rankNow}위<span className="muted"> / {total}명</span>
         </strong>
       </div>
       {others.length === 0 ? (
@@ -246,20 +264,36 @@ function MiniBoard({ others, nickname, fromScore, toScore }) {
       ) : (
         <div className="mini-board-rows" style={{ height: rows * MINI_ROW }}>
           {shown.map((r, i) => {
-            // 친구 줄: 내 줄이 지나가면 한 칸 아래로
-            const slot = i + (i >= mySlot ? 1 : 0);
+            const g = lo + i; // 친구의 전체 순위 자리
+            const passed = g >= toIdx && g < fromIdx; // 이번에 내가 제친 친구
+            const below = moving ? g >= toIdx : i >= myStart;
+            const slot = i + (below ? 1 : 0);
+            // 내 줄이 그 친구 자리에 닿기 조금 전에 비켜남 (화면 위치 기준, 아래 친구부터)
+            const span = myStart - myEnd;
+            const delay = passed && span > 0 ? Math.max(0, ((myStart - i - 0.8) / span) * dur) : 0;
             return (
-              <div key={r.id} className="mini-row" style={{ transform: `translateY(${slot * MINI_ROW}px)` }}>
-                <span className="mini-rank">{lo + slot + 1}</span>
+              <div
+                key={r.id}
+                className={`mini-row${passed && moving ? " passed" : ""}`}
+                style={{ transform: `translateY(${slot * MINI_ROW}px)`, transitionDelay: `${delay}s` }}
+              >
+                {/* 순위 숫자는 다 올라간 뒤에 바뀜 (제치기 전에 미리 바뀌지 않도록) */}
+                <span className="mini-rank">{g + ((phase === "done" ? g >= toIdx : i >= myStart) ? 2 : 1)}</span>
                 <span className="mini-name">{displayName(r)}</span>
                 <span className="mini-score">{r.score.toLocaleString()}</span>
               </div>
             );
           })}
-          <div className="mini-row me" style={{ transform: `translateY(${mySlot * MINI_ROW}px)` }}>
-            <span className="mini-rank">{(moved ? toIdx : fromIdx) + 1}</span>
+          <div
+            className={`mini-row me${phase === "moving" && climbed > 0 ? " rising" : ""}`}
+            style={{
+              transform: `translateY(${(moving ? myEnd : myStart) * MINI_ROW}px)`,
+              transitionDuration: `${dur}s`,
+            }}
+          >
+            <span className="mini-rank">{rankNow}</span>
             <span className="mini-name">{nickname} (나)</span>
-            <span className="mini-score">{(moved ? toScore : fromScore).toLocaleString()}</span>
+            <span className="mini-score">{score.toLocaleString()}</span>
           </div>
         </div>
       )}
