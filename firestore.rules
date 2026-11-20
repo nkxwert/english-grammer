@@ -107,6 +107,46 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // 같이 하기(멀티플레이) 방: 게임마다 하나 (문서 id = 게임 id). 학생 화면들이 로그인 없이
+    // 방 상태(대기·문제·공개·끝)를 바꾸므로 공개 쓰기지만 정해진 항목·범위만. 삭제(방 초기화)는 관리자만
+    match /rooms/{roomId} {
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasOnly([
+          'gameId', 'status', 'seq', 'session', 'members', 'round', 'rounds', 'roundLimit',
+          'countdownStart', 'countdownEnd', 'roundStart', 'revealStart', 'finishedAt', 'updatedAt'])
+        && request.resource.data.gameId == roomId
+        && exists(/databases/$(database)/documents/games/$(roomId))
+        && request.resource.data.status in ['waiting', 'countdown', 'question', 'reveal', 'finished']
+        && request.resource.data.seq is int
+        && request.resource.data.session is int
+        && request.resource.data.members is list
+        && request.resource.data.members.size() <= 60
+        && request.resource.data.round is int
+        && request.resource.data.rounds is int
+        && request.resource.data.rounds <= 30
+        && request.resource.data.round <= 30;
+      allow delete: if isAdmin();
+
+      // 참가자: 닉네임·레벨·점수(같이 하기 안에서만, 랭킹에는 저장 안 함)
+      match /players/{pid} {
+        allow read: if true;
+        allow create, update: if request.resource.data.keys().hasOnly([
+            'playerId', 'nickname', 'level', 'startReady', 'lastSeen', 'joinedAt', 'session',
+            'score', 'correct', 'lastPoints', 'lastCorrect', 'answeredKey', 'readyKey'])
+          && shortString(request.resource.data.playerId, 40)
+          && shortString(request.resource.data.nickname, 12)
+          && request.resource.data.nickname.size() >= 2
+          && request.resource.data.level in ['easy', 'mid', 'hard']
+          && (!('score' in request.resource.data)
+              || (request.resource.data.score is int && request.resource.data.score >= 0 && request.resource.data.score <= 100000))
+          && (!('lastPoints' in request.resource.data)
+              || (request.resource.data.lastPoints is int && request.resource.data.lastPoints >= 0 && request.resource.data.lastPoints <= 2100))
+          && (!('correct' in request.resource.data)
+              || (request.resource.data.correct is int && request.resource.data.correct >= 0 && request.resource.data.correct <= 30));
+        allow delete: if isAdmin();
+      }
+    }
+
     // 지문 즐겨찾기: 학생 "지문 분석"에서 지문을 골라 보므로 읽기는 공개,
     // 추가/수정/삭제는 관리자만
     match /passages/{passageId} {

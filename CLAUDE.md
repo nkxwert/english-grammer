@@ -28,8 +28,9 @@ Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니�
 - `usageDaily/{YYYY-MM-DD}`(한국 날짜): visits, lessonOpens{수업id: 횟수}, passageOpens{지문id: 횟수} — 사용 현황 그래프용, 숫자만(lib/usage.js)
 - `games`(게임 beta, 수업과 별개): title, `type`("speed"|"grammar"|"battle"), exam, `level`("easy"|"mid"|"hard", battle은 안 씀), showSeconds, answerSeconds, hidden, order, createdAt, `items[]` — speed: {id, korean, answer, alternatives[]} / grammar: {id, sentence, korean, highlight, answer, wrongs[3], explanation} / battle(문법 배틀, 혼자·문제마다 랭킹 순위 표시, `roundCount` 한 판 문제 수 3~30 기본 10, 레벨 문제 중 무작위): {id, kind("speed"|"card"|"error"|"blank"), level, sentence, korean, explanation, + speed: answer, alternatives[] / card: highlight, answer, wrongs[3] / error: sentence에 [[밑줄]], wrongIndex, fix / blank: sentence에 ___, answers[], hint}, battle 게임 필드 showSeconds·speedSeconds(스피드 영작)·answerSeconds(나머지). 새 게임은 항상 battle(모든 종류 섞기). 점수 계산은 lib/gameScoring.js(화면에서, AI 없음), battle은 레벨 배율(하1·중1.3·상1.6) 곱함
 - `gameScores`: gameId, nickname, playerId(기기별 번호, localStorage `game:player`), level(battle만), score, correct, total, createdAt — 랭킹은 기기+닉네임별 최고 점수(bestPerStudent, playerTag = playerId|nickname → 닉네임을 바꾸면 다른 사람), 하나뿐(모든 레벨, battle은 배율 점수). 예전 기록은 name, numberMasked
+- `rooms/{게임id}`(같이 하기 방, 게임마다 1개): status(waiting|countdown|question|reveal|finished), seq(트랜잭션 확인용), session, members[](참가자 문서 id), round, rounds, roundLimit, countdownStart/End·roundStart·revealStart·finishedAt(서버 기준 ms), updatedAt. `rooms/{게임id}/players/{playerId_닉네임}`: playerId, nickname, level, startReady, lastSeen, joinedAt, session, score, correct, lastPoints, lastCorrect, answeredKey·readyKey(session*1000+round). 같이 하기 점수는 gameScores에 저장 안 함 (lib/multiplayer.js, components/MultiPlay.js)
 - `passages`: 지문 즐겨찾기 title, content, `exam`(수업과 같은 규칙, 없으면 중간고사), order, createdAt
-- 규칙: "인증"은 관리자 이메일(isAdmin, lib/adminAuth.js ADMIN_EMAILS와 같게)만. lessons 읽기 공개/쓰기 관리자, submissions 생성 공개(항목·길이 검사)/나머지 관리자, settings 읽기 공개/쓰기 관리자, passages 읽기 공개/쓰기 관리자, games 읽기 공개/쓰기 관리자, gameScores 읽기·생성 공개(항목·범위 검사, 점수 ≤ 문제 수×2100)/수정·삭제 관리자, usageDaily 생성·수정 공개(필드 3개만)/읽기 관리자.
+- 규칙: "인증"은 관리자 이메일(isAdmin, lib/adminAuth.js ADMIN_EMAILS와 같게)만. lessons 읽기 공개/쓰기 관리자, submissions 생성 공개(항목·길이 검사)/나머지 관리자, settings 읽기 공개/쓰기 관리자, passages 읽기 공개/쓰기 관리자, games 읽기 공개/쓰기 관리자, rooms·players 읽기·생성·수정 공개(항목·범위 검사)/삭제 관리자, gameScores 읽기·생성 공개(항목·범위 검사, 점수 ≤ 문제 수×2100)/수정·삭제 관리자, usageDaily 생성·수정 공개(필드 3개만)/읽기 관리자.
 - 관리자 전용 API(generate-*(generate-game 포함), suggest-base-form)는 `requireAdmin`(lib/serverAuth.js) + 화면은 `adminFetch`. 채점 API는 `rateLimit`. `callAI`의 `purpose`("grade"|"generate")로 settings/ai의 maxGradeChars/maxGenerateChars 글자 수 제한 적용.
 
 ## 주요 파일
@@ -45,7 +46,7 @@ Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니�
 - 요약문 빈칸 표시는 대문자 한 글자 `(A)`만 인정 (`a(n)` 오인 방지). 같은 표시 중복 시 두 번째는 글자로 처리.
 - Firestore는 `undefined` 값을 거부 → 저장 전 `JSON.parse(JSON.stringify(data))`.
 - 복합 인덱스 피하려고 정렬은 대부분 클라이언트에서.
-- README.md에 버전별 변경 내역(v7~v35) 정리되어 있음.
+- README.md에 버전별 변경 내역(v7~v36) 정리되어 있음.
 
 ## 남은 아이디어 (요청 시)
 - 제출 기록이 수천 건 넘으면 제출 현황을 "최근 30일만 불러오기"로 바꾸기 (Firestore 무료 읽기 한도 대비).

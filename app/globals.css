@@ -3331,3 +3331,34 @@ th {
 .kind-counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .kind-count { display: flex; flex-direction: column; gap: 4px; margin: 0; font-weight: 400; font-size: 13px; color: var(--muted); }
 @media (max-width: 560px) { .kind-counts { grid-template-columns: repeat(2, 1fr); } }
+
+/* 같이 하기: 정답 공개 전 내가 고른 것 */
+.game-card.chosen { outline: 3px solid var(--ink); outline-offset: 2px; }
+.battle-mark.chosen { background: var(--accent-soft); border-bottom-color: var(--accent); }
+
+/* ---- 같이 하기 (멀티플레이) ---- */
+.multi-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.multi-mode .game-start { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.multi-mode .game-start small { font-size: 12px; font-weight: 400; opacity: 0.85; }
+.multi-lobby { text-align: center; }
+.multi-count { margin: 8px 0; font-size: 28px; font-weight: 700; color: var(--accent); }
+.multi-count span { display: inline-block; min-width: 1.4em; font-size: 48px; font-variant-numeric: tabular-nums; }
+.multi-count.small { font-size: 20px; }
+.multi-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
+.multi-players { display: flex; flex-wrap: wrap; gap: 8px; }
+.multi-player {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-raised);
+  font-weight: 500;
+  animation: pop-in 0.3s ease;
+}
+.multi-player.me { border-color: var(--accent); font-weight: 700; }
+.multi-player.ready { background: var(--good-bg); border-color: var(--good); }
+.multi-wait { text-align: center; }
+.multi-wait .game-timebar { margin: 12px 0 0; }
+@media (max-width: 560px) { .multi-mode { grid-template-columns: 1fr; } }
