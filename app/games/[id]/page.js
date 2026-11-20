@@ -19,6 +19,7 @@ import {
   displayName,
   gameTypeLabel,
   isMine,
+  mergeMyScore,
   levelAdvice,
   levelLabel,
   newPlayerId,
@@ -29,6 +30,7 @@ import {
 import GamePlay, { Countdown } from "@/components/GamePlay";
 import BattlePlay from "@/components/BattlePlay";
 import LoadingDots from "@/components/LoadingDots";
+import LiveLeaderboard, { Confetti, Podium, useCountUp } from "@/components/LiveLeaderboard";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 
 const PLAYER_KEY = "game:player";
@@ -134,6 +136,12 @@ function dealBattle(game, level) {
   return { mine: pool.slice(0, rounds), bot: pool.slice(rounds, rounds * 2) };
 }
 
+// 결과 점수: 0부터 올라가는 숫자
+function ResultScore({ score }) {
+  const v = useCountUp(score, { duration: 1300 });
+  return <p className="game-result-score">{v.toLocaleString()}점</p>;
+}
+
 export default function GamePage() {
   const { id } = useParams();
   const [game, setGame] = useState(undefined);
@@ -148,6 +156,8 @@ export default function GamePage() {
   const [ranked, setRanked] = useState(null);
   const [rankError, setRankError] = useState("");
   const [round, setRound] = useState(0);
+  const [beforeRanked, setBeforeRanked] = useState([]); // 이번 판 전 랭킹 (리더보드 움직임 시작점)
+  const [boardDone, setBoardDone] = useState(false);
 
   useEffect(() => {
     setPlayer(loadPlayer());
@@ -213,6 +223,9 @@ export default function GamePage() {
   }
 
   async function finish(r) {
+    const before = ranked || [];
+    setBeforeRanked(before);
+    setBoardDone(false);
     setResult(r);
     setPhase("result");
     setRanked(null);
@@ -227,6 +240,7 @@ export default function GamePage() {
       createdAt: serverTimestamp(),
       ...(game.type === "battle" ? { level: battle.level } : {}),
     };
+    const local = { ...entry, id: "me-now", createdAt: { toMillis: () => Date.now() } };
     try {
       await withTimeout(addDoc(collection(db, "gameScores"), entry), 15000);
       setSaveState("saved");
@@ -234,7 +248,12 @@ export default function GamePage() {
       console.error(err);
       setSaveState("error");
     }
-    await refreshRanking();
+    try {
+      setRanked(mergeMyScore(await loadRanking(game.id), local));
+    } catch (err) {
+      console.error(err);
+      setRanked(mergeMyScore(before, local)); // 못 불러오면 이번 판만 더해서 보여 줌
+    }
   }
 
   if (game === undefined) return <LoadingDots full label="게임을 불러오는 중" />;
@@ -256,6 +275,9 @@ export default function GamePage() {
   const isBattle = game.type === "battle";
   const counts = isBattle ? battleLevelCounts(game) : null;
   const myRank = ranked ? ranked.findIndex((x) => isMine(x, player.playerId)) : -1;
+  const myBeforeRank = beforeRanked.findIndex((x) => isMine(x, player.playerId));
+  const newBest = !!result && myRank >= 0 && (myBeforeRank < 0 || ranked[myRank].score > beforeRanked[myBeforeRank].score);
+  const celebrate = newBest; // 첫 기록·최고 기록 경신이면 색종이
   const advice = result && isBattle ? levelAdvice(battle.level, result.correct, result.total) : null;
   const canPlay = (lv) => counts && counts[lv] >= 2;
 
@@ -360,7 +382,7 @@ export default function GamePage() {
                 {result.score > result.botScore ? "🎉 승리!" : result.score < result.botScore ? "아쉽게 패배" : "무승부"}
               </p>
             )}
-            <p className="game-result-score">{result.score.toLocaleString()}점</p>
+            <ResultScore score={result.score} />
             {isBattle && (
               <p className="muted">
                 🤖 AI 봇 {result.botScore.toLocaleString()}점 · {levelLabel(battle.level)} 레벨 (×{GAME_LEVELS.find((l) => l.key === battle.level)?.multiplier})
@@ -404,8 +426,38 @@ export default function GamePage() {
           </div>
           <section className="section" style={{ marginTop: 28 }}>
             <h2 className="game-type-title">🏆 랭킹</h2>
-            {rankError && <p className="error-text">{rankError}</p>}
-            <Ranking ranked={ranked} playerId={player.playerId} showLevel={isBattle} />
+            {!ranked ? (
+              <LoadingDots label="랭킹을 불러오는 중" />
+            ) : (
+              <>
+                <p className={`live-newbest${newBest ? "" : " muted"}${boardDone ? " pop-in" : ""}`} aria-live="polite">
+                  {!boardDone || myRank < 0
+                    ? "\u00a0"
+                    : !newBest
+                    ? `최고 기록(${ranked[myRank].score.toLocaleString()}점)은 그대로예요. 다시 도전해 보세요!`
+                    : myBeforeRank >= 0 && myRank < myBeforeRank
+                    ? `🚀 ${myBeforeRank + 1}위 → ${myRank + 1}위로 올라갔어요!`
+                    : myBeforeRank < 0
+                    ? `✨ 첫 기록! ${myRank + 1}위로 들어왔어요`
+                    : "✨ 내 최고 기록 경신!"}
+                </p>
+                <LiveLeaderboard
+                  key={`board-${round}`}
+                  before={beforeRanked}
+                  after={ranked}
+                  playerId={player.playerId}
+                  showLevel={isBattle}
+                  onSettled={() => setBoardDone(true)}
+                />
+                {boardDone && (
+                  <div className="fade-in" style={{ marginTop: 28 }}>
+                    <h2 className="game-type-title">🎖️ 시상대</h2>
+                    <Podium ranked={ranked} playerId={player.playerId} />
+                  </div>
+                )}
+                {celebrate && boardDone && <Confetti />}
+              </>
+            )}
           </section>
         </div>
       )}
