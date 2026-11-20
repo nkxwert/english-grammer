@@ -25,7 +25,8 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
   const [type, setType] = useState(initial.type || "speed");
   const [exam, setExam] = useState(initial.exam || "final");
   const [level, setLevel] = useState(initial.level || "mid");
-  const [showSeconds, setShowSeconds] = useState(initial.showSeconds ?? GAME_DEFAULTS.speed.showSeconds);
+  const [showSeconds, setShowSeconds] = useState(initial.showSeconds || GAME_DEFAULTS.speed.showSeconds);
+  const [speedSeconds, setSpeedSeconds] = useState(initial.speedSeconds ?? GAME_DEFAULTS.battle.speedSeconds);
   const [answerSeconds, setAnswerSeconds] = useState(initial.answerSeconds ?? GAME_DEFAULTS[initial.type || "speed"].answerSeconds);
   const [items, setItems] = useState(initial.items || []);
   const [roundCount, setRoundCount] = useState(initial.roundCount ?? BATTLE_ROUNDS);
@@ -162,7 +163,14 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
     setFormError("");
     if (!title.trim()) return setFormError("게임 제목을 입력해 주세요.");
     const cleaned = isBattle
-      ? items.map((it) => ({ ...it, sentence: it.sentence.trim() })).filter((it) => it.sentence)
+      ? items
+          .map((it) => ({
+            ...it,
+            sentence: it.sentence.trim(),
+            korean: it.korean.trim(),
+            ...(it.kind === "speed" ? { answer: it.answer.trim(), alternatives: it.alternatives.map((a) => a.trim()).filter(Boolean) } : {}),
+          }))
+          .filter((it) => (it.kind === "speed" ? it.korean || it.answer : it.sentence))
       : type === "speed"
         ? items
             .map((it) => ({ ...it, korean: it.korean.trim(), answer: it.answer.trim(), alternatives: it.alternatives.map((s) => s.trim()).filter(Boolean) }))
@@ -187,7 +195,9 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
       return setFormError(
         isBattle
           ? `${bad + 1}번 문제(${levelLabel(cleaned[bad].level)} · ${quizKindLabel(cleaned[bad].kind)}): ${
-              cleaned[bad].kind === "error"
+              cleaned[bad].kind === "speed"
+                ? "한국어와 정답 영어를 모두 적어 주세요."
+                : cleaned[bad].kind === "error"
                 ? "밑줄 [[ ]] 3개 이상과 바른 표현을 적어 주세요."
                 : cleaned[bad].kind === "blank"
                 ? "문장에 빈칸 ___ 과 정답을 적어 주세요."
@@ -204,7 +214,8 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
       type,
       exam,
       level,
-      showSeconds: type === "speed" ? Math.max(1, Math.min(60, Number(showSeconds) || 4)) : 0,
+      showSeconds: type === "speed" || type === "battle" ? Math.max(1, Math.min(60, Number(showSeconds) || 4)) : 0,
+      ...(type === "battle" ? { speedSeconds: Math.max(5, Math.min(120, Math.round(Number(speedSeconds)) || 25)) } : {}),
       answerSeconds: Math.max(5, Math.min(120, Number(answerSeconds) || 20)),
       ...(isBattle ? { roundCount: Math.max(BATTLE_ROUNDS_MIN, Math.min(BATTLE_ROUNDS_MAX, Math.round(Number(roundCount)) || BATTLE_ROUNDS)) } : {}),
       items: cleaned,
@@ -218,25 +229,18 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
         <div className="card">
           <div className="field">
             <label>게임 제목</label>
-            <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="예: 3과 스피드 영작" maxLength={100} />
+            <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="예: 3과 문법 배틀" maxLength={100} />
           </div>
-          <div className="field">
-            <label>게임 종류</label>
-            <div className="game-seg">
-              {GAME_TYPES.map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  disabled={typeLocked && t.key !== type}
-                  className={type === t.key ? "btn btn-accent" : "btn btn-outline"}
-                  onClick={() => changeType(t.key)}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            <p className="muted" style={{ marginTop: 6 }}>{GAME_TYPES.find((t) => t.key === type)?.desc}</p>
-          </div>
+          {type === "battle" ? (
+            <p className="muted" style={{ marginBottom: 16 }}>
+              한 게임에 <strong>스피드 영작 · 문법 카드 · 틀린 곳 고르기 · 빈칸 채우기</strong>를 섞어 넣을 수 있어요. 학생은 시작 전에
+              "나는 어느 정도일까?"에서 하/중/상을 고르고, 그 레벨 문제가 무작위로 나와요.
+            </p>
+          ) : (
+            <p className="muted" style={{ marginBottom: 16 }}>
+              예전 방식 게임({GAME_TYPES.find((t) => t.key === type)?.label}만, 레벨 고르기 없음)이에요. 새로 만드는 게임은 모든 종류를 섞을 수 있어요.
+            </p>
+          )}
           <div className="game-form-row">
             <div className="field">
               <label>시험</label>
@@ -260,10 +264,16 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
             </div>}
           </div>
           <div className="game-form-row">
-            {type === "speed" && (
+            {(type === "speed" || type === "battle") && (
               <div className="field">
-                <label>한국어 보여 주는 시간 (초)</label>
+                <label>{type === "battle" ? "스피드 영작: 한국어 보여 주는 시간 (초)" : "한국어 보여 주는 시간 (초)"}</label>
                 <input type="number" min={1} max={60} value={showSeconds} onChange={(e) => setShowSeconds(e.target.value)} />
+              </div>
+            )}
+            {type === "battle" && (
+              <div className="field">
+                <label>스피드 영작 제한 시간 (초)</label>
+                <input type="number" min={5} max={120} value={speedSeconds} onChange={(e) => setSpeedSeconds(e.target.value)} />
               </div>
             )}
             {isBattle && (
@@ -273,7 +283,7 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
               </div>
             )}
             <div className="field">
-              <label>문제당 제한 시간 (초)</label>
+              <label>{type === "battle" ? "문법 카드·틀린 곳·빈칸 제한 시간 (초)" : "문제당 제한 시간 (초)"}</label>
               <input type="number" min={5} max={120} value={answerSeconds} onChange={(e) => setAnswerSeconds(e.target.value)} />
             </div>
           </div>

@@ -123,7 +123,7 @@ export default function AdminGameEdit() {
   const [saveError, setSaveError] = useState("");
   const [saved, setSaved] = useState(false);
   const pendingIdRef = useRef(null);
-  const [initialNew] = useState(() => ({ type: "speed", exam: typeof window === "undefined" ? DEFAULT_NEW_EXAM : startExam(), level: "mid", ...GAME_DEFAULTS.speed, items: [] }));
+  const [initialNew] = useState(() => ({ type: "battle", exam: typeof window === "undefined" ? DEFAULT_NEW_EXAM : startExam(), level: "mid", ...GAME_DEFAULTS.battle, items: [] }));
   const uid = user ? user.uid : null;
 
   useEffect(() => {

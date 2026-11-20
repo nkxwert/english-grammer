@@ -8,6 +8,7 @@ export function emptyQuizItem(kind = "card", level = "mid") {
   const base = { id: crypto.randomUUID(), kind, level, sentence: "", korean: "", explanation: "" };
   if (kind === "error") return { ...base, wrongIndex: 0, fix: "" };
   if (kind === "blank") return { ...base, answers: [], hint: "" };
+  if (kind === "speed") return { ...base, answer: "", alternatives: [] };
   return { ...base, highlight: "", answer: "", wrongs: ["", "", ""] };
 }
 
@@ -50,6 +51,28 @@ export default function BattleItemEditor({ item, onChange }) {
         </div>
       </div>
 
+      {item.kind === "speed" && (
+        <>
+          <div className="field">
+            <label>한국어 (학생에게 잠깐 보여 줌)</label>
+            <input type="text" value={item.korean} onChange={(e) => onChange({ korean: e.target.value })} maxLength={300} />
+          </div>
+          <div className="field">
+            <label>정답 영어</label>
+            <input type="text" value={item.answer} onChange={(e) => onChange({ answer: e.target.value })} maxLength={300} />
+          </div>
+          <div className="field">
+            <label>다른 정답 (한 줄에 하나, 선택)</label>
+            <textarea rows={2} value={item.alternatives.join("\n")} onChange={(e) => onChange({ alternatives: e.target.value.split("\n") })} style={{ minHeight: 56 }} />
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label>해설 (선택)</label>
+            <input type="text" value={item.explanation} onChange={(e) => onChange({ explanation: e.target.value })} maxLength={400} />
+          </div>
+        </>
+      )}
+
+      {item.kind !== "speed" && (
       <div className="field">
         <label>
           영어 문장
@@ -58,6 +81,7 @@ export default function BattleItemEditor({ item, onChange }) {
         </label>
         <input type="text" value={item.sentence} onChange={(e) => onChange({ sentence: e.target.value })} maxLength={300} />
       </div>
+      )}
 
       {item.kind === "error" && (
         <>
@@ -143,6 +167,7 @@ export default function BattleItemEditor({ item, onChange }) {
         </>
       )}
 
+      {item.kind !== "speed" && (
       <div className="game-form-row">
         <div className="field" style={{ marginBottom: 0 }}>
           <label>해석 (선택)</label>
@@ -153,6 +178,7 @@ export default function BattleItemEditor({ item, onChange }) {
           <input type="text" value={item.explanation} onChange={(e) => onChange({ explanation: e.target.value })} maxLength={400} />
         </div>
       </div>
+      )}
     </>
   );
 }

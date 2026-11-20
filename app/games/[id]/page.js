@@ -11,6 +11,7 @@ import { useExamColor } from "@/lib/useExam";
 import { trackUsage } from "@/lib/usage";
 import {
   GAME_LEVELS,
+  QUIZ_KINDS,
   NICKNAME_MAX,
   battleLevelCounts,
   bestPerStudent,
@@ -18,7 +19,7 @@ import {
   displayName,
   gameTypeLabel,
   isMine,
-  mergeMyScore,
+  rankedFor,
   levelAdvice,
   levelLabel,
   newPlayerId,
@@ -52,9 +53,34 @@ function savePlayer(p) {
   } catch {}
 }
 
-async function loadRanking(gameId) {
+// 이 게임의 모든 기록 (랭킹은 화면에서 레벨별·전체로 계산)
+async function loadScores(gameId) {
   const snap = await readWithRecovery(() => getDocs(query(collection(db, "gameScores"), where("gameId", "==", gameId))));
-  return bestPerStudent(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
+const RANK_TABS = [
+  ...GAME_LEVELS.map((l) => ({ key: l.key, label: `${l.label} 레벨` })),
+  { key: "all", label: "전체 (배율)" },
+];
+
+function RankTabs({ tab, onChange }) {
+  return (
+    <div className="game-seg rank-tabs" role="tablist" aria-label="랭킹 레벨">
+      {RANK_TABS.map((t) => (
+        <button
+          key={t.key}
+          type="button"
+          role="tab"
+          aria-selected={tab === t.key}
+          className={tab === t.key ? "btn btn-accent btn-sm" : "btn btn-outline btn-sm"}
+          onClick={() => onChange(t.key)}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 function Ranking({ ranked, playerId, showLevel, limit = 10 }) {
@@ -134,6 +160,16 @@ function dealBattle(game, level) {
   return shuffle(playableItems(game).filter((it) => it.level === level)).slice(0, game.roundCount);
 }
 
+// 이 게임에 들어 있는 문제 종류 안내 ("스피드 영작(25초) · 문법 카드 · 빈칸 채우기(20초)")
+function kindsText(game) {
+  const kinds = new Set(playableItems(game).map((it) => it.kind));
+  const quiz = QUIZ_KINDS.filter((k) => k.key !== "speed" && kinds.has(k.key)).map((k) => k.label);
+  const parts = [];
+  if (kinds.has("speed")) parts.push(`스피드 영작(${game.speedSeconds}초)`);
+  if (quiz.length) parts.push(`${quiz.join(" · ")}(${game.answerSeconds}초)`);
+  return parts.join(" · ") || "문법 퀴즈";
+}
+
 // 결과 점수: 0부터 올라가는 숫자
 function ResultScore({ score }) {
   const v = useCountUp(score, { duration: 1300 });
@@ -152,7 +188,8 @@ export default function GamePage() {
   const [gamesMode, setGamesMode] = useState(null); // 사이트 설정: "battle" = 문법 배틀만
   const [result, setResult] = useState(null);
   const [saveState, setSaveState] = useState(""); // saving | saved | error
-  const [ranked, setRanked] = useState(null);
+  const [scores, setScores] = useState(null); // 이 게임의 모든 기록 (null = 불러오는 중)
+  const [rankTab, setRankTab] = useState("mid"); // 시작 화면 랭킹 탭
   const [rankError, setRankError] = useState("");
   const [round, setRound] = useState(0);
   const [beforeRanked, setBeforeRanked] = useState([]); // 이번 판 전 랭킹 (리더보드 움직임 시작점)
@@ -189,11 +226,11 @@ export default function GamePage() {
   async function refreshRanking() {
     setRankError("");
     try {
-      setRanked(await loadRanking(game.id));
+      setScores(await loadScores(game.id));
     } catch (err) {
       console.error(err);
       setRankError("랭킹을 불러오지 못했어요.");
-      setRanked([]);
+      setScores([]);
     }
   }
 
@@ -223,12 +260,13 @@ export default function GamePage() {
   }
 
   async function finish(r) {
-    const before = ranked || [];
-    setBeforeRanked(before);
+    const lvl = game.type === "battle" ? battle.level : "all";
+    const prevScores = scores || [];
+    setBeforeRanked(rankedFor(prevScores, lvl));
     setBoardDone(false);
     setResult(r);
     setPhase("result");
-    setRanked(null);
+    setScores(null);
     setSaveState("saving");
     const entry = {
       gameId: game.id,
@@ -248,20 +286,24 @@ export default function GamePage() {
       console.error(err);
       setSaveState("error");
     }
+    // 서버에 저장이 안 됐거나 늦게 보이면 이번 판 기록을 화면에만 더함
+    const withMine = (list) =>
+      list.some((x) => isMine(x, player.playerId) && x.score === local.score && (x.level || "") === (local.level || "")) ? list : [...list, local];
     try {
-      setRanked(mergeMyScore(await loadRanking(game.id), local));
+      setScores(withMine(await loadScores(game.id)));
     } catch (err) {
       console.error(err);
-      setRanked(mergeMyScore(before, local)); // 못 불러오면 이번 판만 더해서 보여 줌
+      setScores(withMine(prevScores));
     }
+    if (game.type === "battle") setRankTab(battle.level);
   }
 
   if (game === undefined || gamesMode === null) return <LoadingDots full label="게임을 불러오는 중" />;
 
   // "문법 배틀만" 설정이면 다른 게임은 학생에게 안 보임
   const blocked = game && gamesMode === "battle" && game.type !== "battle";
-  const backHref = gamesMode === "battle" ? "/" : "/games";
-  const backLabel = gamesMode === "battle" ? "← 홈" : "← 게임 목록";
+  const backHref = "/games?list=1"; // 목록으로 (게임이 하나뿐이어도 바로 다시 들어가지 않도록)
+  const backLabel = "← 게임 목록";
 
   if (game === null || blocked) {
     return (
@@ -278,6 +320,10 @@ export default function GamePage() {
   }
 
   const isBattle = game.type === "battle";
+  // 결과 화면은 내가 고른 레벨의 랭킹, 시작 화면은 고른 탭
+  const resultTab = isBattle && battle ? battle.level : "all";
+  const ranked = scores ? rankedFor(scores, phase === "result" ? resultTab : isBattle ? rankTab : "all") : null;
+  const playOthers = scores && battle ? rankedFor(scores, battle.level).filter((r) => !isMine(r, player.playerId)) : [];
   const counts = isBattle ? battleLevelCounts(game) : null;
   const myRank = ranked ? ranked.findIndex((x) => isMine(x, player.playerId)) : -1;
   const myBeforeRank = beforeRanked.findIndex((x) => isMine(x, player.playerId));
@@ -318,7 +364,7 @@ export default function GamePage() {
             <h1 className="hero-title">{game.title}</h1>
             <p className="muted">
               {isBattle
-                ? `고른 레벨에서 무작위로 나오는 문법 퀴즈(문법 카드 · 틀린 곳 고르기 · 빈칸 채우기) ${game.roundCount}문제, 문제당 ${game.answerSeconds}초. 빨리 맞힐수록, 어려운 레벨일수록 점수가 커요. 문제를 풀 때마다 랭킹에서 몇 위까지 올라갔는지 보여 줘요.`
+                ? `먼저 내 레벨(하/중/상)을 골라요. 그 레벨에서 ${game.roundCount}문제가 무작위로 나와요. 문제는 ${kindsText(game)}. 빨리 맞힐수록, 어려운 레벨일수록 점수가 커요. 문제를 풀 때마다 랭킹에서 몇 위까지 올라갔는지 보여 줘요.`
                 : game.type === "speed"
                 ? `한국어 문장이 ${game.showSeconds}초 동안 보였다가 사라져요. 기억해서 영어로 쓰세요. 정답과 비슷할수록, 빠를수록 점수가 커요. (문제당 ${game.answerSeconds}초)`
                 : `영어 문장에 쓰인 문법을 카드 4장 중에서 고르세요. 빨리 맞힐수록 점수가 커요. (문제당 ${game.answerSeconds}초)`}{" "}
@@ -347,9 +393,15 @@ export default function GamePage() {
             </button>
           </form>
           <section className="section" style={{ marginTop: 28 }}>
-            <h2 className="game-type-title">🏆 랭킹{isBattle && <span className="muted game-type-desc">레벨 배율이 곱해진 점수</span>}</h2>
+            <h2 className="game-type-title">
+              🏆 랭킹
+              {isBattle && (
+                <span className="muted game-type-desc">{rankTab === "all" ? "모든 레벨 · 레벨 배율이 곱해진 점수" : "같은 레벨끼리 겨뤄요"}</span>
+              )}
+            </h2>
+            {isBattle && <RankTabs tab={rankTab} onChange={setRankTab} />}
             {rankError && <p className="error-text">{rankError}</p>}
-            <Ranking ranked={ranked} playerId={player.playerId} showLevel={isBattle} />
+            <Ranking ranked={ranked} playerId={player.playerId} showLevel={isBattle && rankTab === "all"} />
           </section>
         </>
       )}
@@ -375,7 +427,7 @@ export default function GamePage() {
             level={battle.level}
             nickname={player.nickname}
             items={battle.items}
-            others={(ranked || []).filter((r) => !isMine(r, player.playerId))}
+            others={playOthers}
             onFinish={finish}
           />
         ) : (
@@ -423,15 +475,13 @@ export default function GamePage() {
                   레벨 다시 고르기
                 </button>
               )}
-              {gamesMode === "all" && (
-                <Link href="/games" className="btn btn-outline">
-                  다른 게임
-                </Link>
-              )}
+              <Link href="/games?list=1" className="btn btn-outline">
+                게임 목록
+              </Link>
             </div>
           </div>
           <section className="section" style={{ marginTop: 28 }}>
-            <h2 className="game-type-title">🏆 랭킹</h2>
+            <h2 className="game-type-title">🏆 {isBattle ? `${levelLabel(resultTab)} 레벨 랭킹` : "랭킹"}</h2>
             {!ranked ? (
               <LoadingDots label="랭킹을 불러오는 중" />
             ) : (
@@ -452,7 +502,7 @@ export default function GamePage() {
                   before={beforeRanked}
                   after={ranked}
                   playerId={player.playerId}
-                  showLevel={isBattle}
+                  showLevel={false}
                   onSettled={() => setBoardDone(true)}
                 />
                 {boardDone && (
