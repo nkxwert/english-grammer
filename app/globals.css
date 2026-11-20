@@ -3176,3 +3176,139 @@ th {
   .battle-player { padding: 8px 10px; }
   .battle-player-score { font-size: 18px; }
 }
+
+/* ---- 결과 화면 효과 (시상대 · 움직이는 리더보드 · 색종이) ---- */
+.podium {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: end;
+  gap: 8px;
+  height: 230px;
+  margin: 8px 0 20px;
+}
+.podium-col { display: flex; flex-direction: column; align-items: stretch; min-width: 0; }
+.podium-name {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 6px;
+  text-align: center;
+  opacity: 0;
+  animation: podium-name 0.4s ease forwards;
+  animation-delay: calc(var(--delay) + 0.6s);
+}
+.podium-medal { font-size: 26px; line-height: 1.1; }
+.podium-nick { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.podium-score { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.podium-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 8px;
+  border-radius: 10px 10px 0 0;
+  color: #fff;
+  font-size: 26px;
+  font-weight: 700;
+  transform-origin: bottom;
+  transform: scaleY(0);
+  animation: podium-rise 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards;
+  animation-delay: var(--delay);
+}
+.podium-col.p1 .podium-bar { height: 120px; background: #c98a12; }
+.podium-col.p2 .podium-bar { height: 85px; background: #8a96a3; }
+.podium-col.p3 .podium-bar { height: 60px; background: #b06a3b; }
+.podium-col.me .podium-bar { box-shadow: inset 0 0 0 3px var(--ink); }
+.podium-col.me .podium-nick { color: var(--accent); }
+@keyframes podium-rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes podium-name { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.live-board { position: relative; margin-top: 8px; }
+.live-rank {
+  position: absolute;
+  left: 0;
+  width: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.live-row {
+  position: absolute;
+  top: 0;
+  left: 42px;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper-raised);
+  transition: transform 1.3s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.4s ease, box-shadow 0.3s ease;
+}
+.live-row.me { border: 2px solid var(--accent); background: var(--accent-soft); font-weight: 700; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); }
+.live-row.entering { opacity: 0.4; }
+.live-row.climbed { animation: live-glow 1.6s ease 1.2s; }
+@keyframes live-glow { 0%, 100% { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); } 40% { box-shadow: 0 0 0 6px var(--accent-soft), 0 6px 18px rgba(0, 0, 0, 0.12); } }
+.live-newbest { margin: 0 0 10px; text-align: center; font-weight: 700; color: var(--accent); }
+
+.confetti { position: fixed; inset: 0; z-index: 200; overflow: hidden; pointer-events: none; }
+.confetti span {
+  position: absolute;
+  top: -20px;
+  border-radius: 2px;
+  animation-name: confetti-fall;
+  animation-timing-function: cubic-bezier(0.3, 0.6, 0.5, 1);
+  animation-fill-mode: forwards;
+}
+@keyframes confetti-fall {
+  from { transform: translate(0, 0) rotate(var(--rot)); opacity: 1; }
+  to { transform: translate(var(--drift), 105vh) rotate(calc(var(--rot) + 720deg)); opacity: 0.9; }
+}
+
+@media (max-width: 560px) {
+  .podium { height: 200px; }
+  .podium-col.p1 .podium-bar { height: 100px; }
+  .podium-col.p2 .podium-bar { height: 72px; }
+  .podium-col.p3 .podium-bar { height: 50px; }
+  .live-row { padding: 0 10px; gap: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .podium-bar { animation: none; transform: none; }
+  .podium-name { animation: none; opacity: 1; }
+  .live-row { transition: none; }
+  .live-row.climbed { animation: none; }
+}
+
+/* 문법 배틀: 문제마다 나오는 작은 리더보드 */
+.battle-board.solo .battle-player.rank { text-align: right; opacity: 1; }
+.battle-board.solo .battle-player.rank small { font-size: 13px; color: var(--muted); font-weight: 500; }
+
+.mini-board { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--paper-raised); border: 1px solid var(--line); }
+.mini-board-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: 14px; }
+.mini-board-head strong { font-variant-numeric: tabular-nums; }
+.mini-board-head strong.up { color: var(--good); animation: pop-in 0.3s ease 0.9s both; }
+.mini-board-rows { position: relative; overflow: hidden; }
+.mini-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--paper);
+  font-size: 14px;
+  transition: transform 0.9s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+.mini-row.me { z-index: 2; background: var(--accent-soft); border: 2px solid var(--accent); font-weight: 700; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1); }
+.mini-rank { width: 26px; text-align: center; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mini-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-score { font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .mini-row { transition: none; } }

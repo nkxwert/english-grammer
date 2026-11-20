@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { loadSiteSettings } from "@/lib/siteSettings";
 import Link from "next/link";
 import { collection, getDocs } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -16,9 +18,12 @@ import LoadingDots from "@/components/LoadingDots";
 export default function GamesHome() {
   const [games, setGames] = useState(undefined);
   const [error, setError] = useState("");
+  const [gamesMode, setGamesMode] = useState(null);
+  const router = useRouter();
 
   useEffect(() => {
     trackUsage("visit");
+    loadSiteSettings().then((d) => setGamesMode(d.gamesMode));
     (async () => {
       try {
         const snap = await readWithRecovery(() => getDocs(collection(db, "games")));
@@ -39,7 +44,33 @@ export default function GamesHome() {
   const [exam, setExam] = useExam(games || null);
   useExamColor(games ? exam : null);
 
-  if (games === undefined) return <LoadingDots full label="게임 목록을 불러오는 중" />;
+  // "문법 배틀만" 설정: 지금 시험의 문법 배틀(관리자 목록 맨 위)로 바로 들어감
+  const battleTarget =
+    games && gamesMode === "battle" ? games.find((g) => g.type === "battle" && examOf(g) === exam) : null;
+  useEffect(() => {
+    if (battleTarget) router.replace(`/games/${battleTarget.id}`);
+  }, [battleTarget?.id]);
+
+  if (games === undefined || gamesMode === null || battleTarget) return <LoadingDots full label="게임을 불러오는 중" />;
+
+  if (gamesMode === "battle") {
+    const battleCounts = {
+      final: games.filter((g) => g.type === "battle" && examOf(g) === "final").length,
+      midterm: games.filter((g) => g.type === "battle" && examOf(g) === "midterm").length,
+    };
+    return (
+      <div className="page fade-in">
+        <div className="topbar topbar-exam">
+          <div className="brand">영작 연습장</div>
+          <ExamSwitch exam={exam} onChange={setExam} counts={battleCounts} />
+          <div className="actions">
+            <Link href="/">← 홈</Link>
+          </div>
+        </div>
+        {error ? <p className="error-text">{error}</p> : <p className="home-empty">{examLabel(exam)} 문법 배틀이 아직 없어요. 위에서 다른 시험을 골라 보세요.</p>}
+      </div>
+    );
+  }
 
   const shown = games.filter((g) => examOf(g) === exam);
   const counts = {

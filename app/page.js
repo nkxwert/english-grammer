@@ -113,6 +113,7 @@ export default function Home() {
   const [loadError, setLoadError] = useState("");
   const [passageError, setPassageError] = useState("");
   const [termLabel, setTermLabel] = useState("");
+  const [gamesMode, setGamesMode] = useState("battle");
   const [tab, setTab] = useState("general");
   const [inProgress, setInProgress] = useState(() => new Set());
 
@@ -125,7 +126,10 @@ export default function Home() {
         readWithRecovery(() => getDocs(collection(db, "passages"))),
         loadSiteSettings(),
       ]);
-      if (settings.status === "fulfilled") setTermLabel(settings.value.termLabel);
+      if (settings.status === "fulfilled") {
+        setTermLabel(settings.value.termLabel);
+        setGamesMode(settings.value.gamesMode);
+      }
       if (passageRes.status === "fulfilled") {
         setPassages(
           passageRes.value.docs
@@ -229,7 +233,9 @@ export default function Home() {
           <span className="game-banner-title">
             게임 <span className="game-beta">beta</span>
           </span>
-          <span className="game-banner-sub">스피드 영작 · 문법 카드 — 랭킹에 도전!</span>
+          <span className="game-banner-sub">
+            {gamesMode === "all" ? "스피드 영작 · 문법 카드 · 문법 배틀 — 랭킹에 도전!" : "⚔️ 문법 배틀 — 내 레벨 골라 랭킹에 도전!"}
+          </span>
         </span>
         <span className="home-item-go">하러 가기</span>
       </Link>

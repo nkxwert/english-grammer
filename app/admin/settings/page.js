@@ -142,6 +142,8 @@ export default function AdminSettings() {
   const [termLabel, setTermLabel] = useState(null); // null = 로딩 중
   const [termSaved, setTermSaved] = useState("");
   const [termState, setTermState] = useState(""); // "" | "saving" | "saved" | 오류 문구
+  const [gamesMode, setGamesMode] = useState(null); // null = 로딩 중
+  const [gamesState, setGamesState] = useState("");
 
   const uid = user ? user.uid : null;
   useEffect(() => {
@@ -150,6 +152,7 @@ export default function AdminSettings() {
     loadSiteSettings().then((d) => {
       setTermLabel(d.termLabel);
       setTermSaved(d.termLabel);
+      setGamesMode(d.gamesMode);
     });
   }, [uid]);
 
@@ -163,6 +166,19 @@ export default function AdminSettings() {
       setTermState("saved");
     } catch (err) {
       setTermState("저장하지 못했습니다: " + err.message);
+    }
+  }
+
+  async function saveGamesMode(v) {
+    const prev = gamesMode;
+    setGamesMode(v);
+    setGamesState("saving");
+    try {
+      await saveSiteSettings({ gamesMode: v });
+      setGamesState("saved");
+    } catch (err) {
+      setGamesMode(prev);
+      setGamesState("저장하지 못했습니다: " + err.message);
     }
   }
 
@@ -279,6 +295,32 @@ export default function AdminSettings() {
             {termState === "saved" && " · 저장했어요."}
           </p>
           {termState && termState !== "saving" && termState !== "saved" && <p className="error-text">{termState}</p>}
+        </div>
+        <div className="card">
+          <label>학생 게임 화면</label>
+          <div className="game-seg">
+            {[
+              { key: "battle", label: "문법 배틀만" },
+              { key: "all", label: "모든 게임" },
+            ].map((o) => (
+              <button
+                key={o.key}
+                type="button"
+                className={gamesMode === o.key ? "btn btn-accent" : "btn btn-outline"}
+                disabled={gamesMode === null || gamesState === "saving"}
+                onClick={() => gamesMode !== o.key && saveGamesMode(o.key)}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+          <p className="muted" style={{ marginTop: 8 }}>
+            {gamesMode === "all"
+              ? "홈의 게임 버튼을 누르면 게임 목록(스피드 영작 · 문법 카드 · 문법 배틀)이 나와요."
+              : "홈의 게임 버튼을 누르면 지금 시험의 문법 배틀(관리자 게임 목록 맨 위)로 바로 들어가요. 스피드 영작·문법 카드는 학생에게 안 보여요."}
+            {gamesState === "saved" && " · 저장했어요."}
+          </p>
+          {gamesState && gamesState !== "saving" && gamesState !== "saved" && <p className="error-text">{gamesState}</p>}
         </div>
       </div>
 
