@@ -131,7 +131,8 @@ export default function AdminGames() {
                       {g.title} {g.hidden && <span className="muted">(숨김)</span>}
                     </div>
                     <div className="muted">
-                      {gameTypeLabel(g.type)} · 난이도 {levelLabel(g.level)} · 문제 {g.items?.length ?? 0}개
+                      {gameTypeLabel(g.type)}
+                      {g.type === "battle" ? "" : ` · 난이도 ${levelLabel(g.level)}`} · 문제 {g.items?.length ?? 0}개
                     </div>
                   </div>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>

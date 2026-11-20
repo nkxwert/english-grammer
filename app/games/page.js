@@ -69,11 +69,11 @@ export default function GamesHome() {
 
       {error && <p className="error-text">{error}</p>}
       {GAME_TYPES.map((t) => {
-        const list = shown.filter((g) => (g.type === "grammar" ? "grammar" : "speed") === t.key);
+        const list = shown.filter((g) => (g.type === "grammar" || g.type === "battle" ? g.type : "speed") === t.key);
         return (
           <section className="section" key={t.key}>
             <h2 className="game-type-title">
-              {t.key === "speed" ? "⚡" : "🃏"} {t.label} <span className="muted game-type-desc">{t.desc}</span>
+              {{ speed: "⚡", grammar: "🃏", battle: "⚔️" }[t.key]} {t.label} <span className="muted game-type-desc">{t.desc}</span>
             </h2>
             {list.length === 0 ? (
               <p className="home-empty">{examLabel(exam)} {t.label} 게임이 아직 없어요.</p>
@@ -84,7 +84,7 @@ export default function GamesHome() {
                     <div className="home-item-main">
                       <div className="home-item-title">{g.title}</div>
                       <div className="home-item-sub">
-                        난이도 {levelLabel(g.level)} · 문제 {g.items.length}개
+                        {g.type === "battle" ? `레벨 하·중·상 골라서 · 문제 ${g.items.length}개` : `난이도 ${levelLabel(g.level)} · 문제 ${g.items.length}개`}
                       </div>
                     </div>
                     <span className="home-item-go">도전하기</span>

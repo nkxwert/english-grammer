@@ -78,18 +78,21 @@ service cloud.firestore {
     }
 
     // 게임 랭킹 기록: 학생이 로그인 없이 점수를 남김 (정해진 항목·범위만).
-    // 랭킹을 보여 줘야 해서 읽기는 공개 (이름·학번 앞자리만 저장). 수정/삭제는 관리자만
+    // 실명·학번 없이 닉네임과 기기 번호(playerId)만. 랭킹을 보여 줘야 해서 읽기는 공개.
+    // 점수 상한: 문제 하나 최대 1300점 × 문법 배틀 상 레벨 배율 1.6 ≈ 2100. 수정/삭제는 관리자만
     match /gameScores/{scoreId} {
       allow read: if true;
       allow create: if request.resource.data.keys().hasOnly([
-          'gameId', 'name', 'numberMasked', 'score', 'correct', 'total', 'createdAt'])
+          'gameId', 'nickname', 'playerId', 'level', 'score', 'correct', 'total', 'createdAt'])
         && request.resource.data.keys().hasAll([
-          'gameId', 'name', 'numberMasked', 'score', 'correct', 'total', 'createdAt'])
+          'gameId', 'nickname', 'playerId', 'score', 'correct', 'total', 'createdAt'])
         && shortString(request.resource.data.gameId, 128)
         && exists(/databases/$(database)/documents/games/$(request.resource.data.gameId))
-        && shortString(request.resource.data.name, 20)
-        && request.resource.data.name.size() > 0
-        && shortString(request.resource.data.numberMasked, 10)
+        && shortString(request.resource.data.nickname, 12)
+        && request.resource.data.nickname.size() >= 2
+        && shortString(request.resource.data.playerId, 40)
+        && request.resource.data.playerId.size() > 0
+        && (!('level' in request.resource.data) || request.resource.data.level in ['easy', 'mid', 'hard'])
         && request.resource.data.score is int
         && request.resource.data.score >= 0
         && request.resource.data.score <= 100000
@@ -99,7 +102,7 @@ service cloud.firestore {
         && request.resource.data.correct is int
         && request.resource.data.correct >= 0
         && request.resource.data.correct <= request.resource.data.total
-        && request.resource.data.score <= request.resource.data.total * 1300
+        && request.resource.data.score <= request.resource.data.total * 2100
         && request.resource.data.createdAt == request.time;
       allow update, delete: if isAdmin();
     }

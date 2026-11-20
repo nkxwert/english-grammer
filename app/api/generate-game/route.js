@@ -21,7 +21,8 @@ export async function POST(request) {
   if (blocked) return blocked;
   try {
     const body = await request.json();
-    const type = body.type === "grammar" ? "grammar" : "speed";
+    const type = body.type === "grammar" || body.type === "battle" ? body.type : "speed";
+    if (type === "battle") return generateBattle(body);
     const level = LEVEL_GUIDE[body.level] ? body.level : "mid";
     const count = Math.max(1, Math.min(20, Math.round(Number(body.count) || 10)));
     const topic = clean(body.topic, 200);
@@ -118,4 +119,89 @@ ${source}
     console.error(err);
     return NextResponse.json({ error: "서버 오류가 발생했습니다.", detail: err.message || String(err) }, { status: 500 });
   }
+}
+
+const KIND_RULES = {
+  card: `"card" (문법 카드): 영어 문장 하나에 쓰인 핵심 문법을 카드 4장 중 고르기.
+  { "kind": "card", "sentence": "영어 문장", "korean": "해석", "highlight": "문법이 드러나는 부분(문장 속 글자 그대로 2~6단어)", "answer": "정답 문법 이름(학교 문법 용어, 짧게. 예: 현재완료 (계속), 관계대명사 which (계속적 용법), 분사구문 (이유))", "wrongs": ["오답1", "오답2", "오답3"], "explanation": "왜 정답인지 1~2문장" }
+  - wrongs는 헷갈리지만 이 문장에는 쓰이지 않은 문법이어야 함.`,
+  error: `"error" (틀린 곳 고르기): 문장 속 밑줄 4개 중 어법상 틀린 것 1개 고르기.
+  { "kind": "error", "sentence": "밑줄 부분을 [[ ]]로 감싼 영어 문장 (예: She [[has lived]] here [[since]] she [[were]] [[a child]].)", "wrongIndex": 틀린 밑줄 번호(0부터), "fix": "틀린 밑줄의 바른 표현", "korean": "바르게 고친 문장의 해석", "explanation": "왜 틀렸는지 1~2문장" }
+  - 밑줄은 정확히 4개. 틀린 것은 딱 1개이고 나머지 3개는 확실히 맞아야 함. 틀린 밑줄은 시험에 잘 나오는 어법 실수(수 일치, 시제, 능동/수동, 관계사, 분사, to부정사/동명사 등).`,
+  blank: `"blank" (빈칸 채우기): 문장 속 빈칸 하나에 알맞은 말을 직접 쓰기.
+  { "kind": "blank", "sentence": "빈칸을 ___ (밑줄 3개)로 표시한 영어 문장", "answers": ["정답", "다른 정답(있으면)"], "hint": "짧은 힌트 (예: 동사 live를 알맞은 형태로 / 관계사 한 단어)", "korean": "문장 해석", "explanation": "정답 이유 1~2문장" }
+  - 빈칸은 1개, 정답은 1~3단어. 힌트를 보면 답이 하나로 정해져야 함.`,
+};
+
+async function generateBattle(body) {
+  const level = LEVEL_GUIDE[body.level] ? body.level : "mid";
+  const kinds = (Array.isArray(body.kinds) ? body.kinds : []).filter((k) => KIND_RULES[k]);
+  if (!kinds.length) return NextResponse.json({ error: "문제 종류를 하나 이상 골라 주세요." }, { status: 400 });
+  const count = Math.max(1, Math.min(20, Math.round(Number(body.count) || 10)));
+  const topic = clean(body.topic, 200);
+  const passage = String(body.passage || "").trim().slice(0, 6000);
+  const customInstruction = clean(body.customInstruction, 500);
+
+  const systemPrompt = `당신은 한국 고등학교 1학년 영어 선생님입니다. 학생이 AI 봇과 번갈아 푸는 "문법 배틀" 게임의 문법 퀴즈를 만듭니다.
+
+${LEVEL_GUIDE[level]}
+${passage ? "아래 영어 지문의 내용·어휘·문법을 바탕으로 문장을 만드세요." : `주제${topic ? `(${topic})` : "(학교생활, 일상, 환경, 과학, 진로 등)"}에 맞는 문장을 새로 만드세요.`}
+
+문제 종류 (아래 종류를 골고루 섞어서, 종류마다 비슷한 개수로):
+${kinds.map((k) => KIND_RULES[k]).join("\n\n")}
+
+규칙:
+- 문제 ${count}개. 서로 다른 문법이 골고루 나오게. 정답이 확실해야 함.
+
+반드시 아래 JSON 형식으로만 응답하세요. 다른 텍스트 없이:
+{ "items": [ ...위 형식의 문제들... ] }`;
+  const userPrompt = [customInstruction && `선생님 요청사항: ${customInstruction}`, passage && `영어 지문:\n${passage}`, `문제 ${count}개를 만들어 주세요.`]
+    .filter(Boolean)
+    .join("\n\n");
+
+  try {
+    const rawText = await callAI(systemPrompt, userPrompt, { purpose: "generate", maxTokens: 7000 });
+    const data = parseAiJson(rawText);
+    const list = Array.isArray(data?.items) ? data.items : null;
+    if (!list) {
+      console.error("JSON parse failed:", rawText);
+      return NextResponse.json({ error: "AI 응답을 해석하지 못했습니다. 다시 시도해 주세요." }, { status: 502 });
+    }
+    const items = list.map((it) => cleanQuiz(it, level)).filter((it) => it && kinds.includes(it.kind));
+    if (!items.length) return NextResponse.json({ error: "만들어진 문제가 없습니다. 다시 시도해 주세요." }, { status: 502 });
+    return NextResponse.json({ items });
+  } catch (err) {
+    console.error(err);
+    return NextResponse.json({ error: "서버 오류가 발생했습니다.", detail: err.message || String(err) }, { status: 500 });
+  }
+}
+
+// AI가 만든 문제 하나 검사·정리 (형식이 틀리면 null)
+function cleanQuiz(it, level) {
+  const kind = it?.kind;
+  const sentence = clean(it?.sentence, 300);
+  const base = { kind, level, sentence, korean: clean(it?.korean, 300), explanation: clean(it?.explanation, 400) };
+  if (!sentence) return null;
+  if (kind === "error") {
+    const marks = sentence.match(/\[\[(.+?)\]\]/g) || [];
+    const wrongIndex = Math.round(Number(it?.wrongIndex));
+    const fix = clean(it?.fix, 100);
+    if (marks.length < 3 || marks.length > 5 || !(wrongIndex >= 0 && wrongIndex < marks.length) || !fix) return null;
+    if (marks[wrongIndex].slice(2, -2).trim().toLowerCase() === fix.toLowerCase()) return null;
+    return { ...base, wrongIndex, fix };
+  }
+  if (kind === "blank") {
+    const blanks = sentence.match(/_{2,}/g) || [];
+    const answers = (Array.isArray(it?.answers) ? it.answers : []).map((s) => clean(s, 60)).filter(Boolean).slice(0, 4);
+    if (blanks.length !== 1 || !answers.length) return null;
+    return { ...base, sentence: sentence.replace(/_{2,}/, "___"), answers, hint: clean(it?.hint, 100) };
+  }
+  if (kind === "card") {
+    const answer = clean(it?.answer, 60);
+    const highlight = clean(it?.highlight, 100);
+    const wrongs = [...new Set((Array.isArray(it?.wrongs) ? it.wrongs : []).map((s) => clean(s, 60)))].filter((w) => w && w !== answer).slice(0, 3);
+    if (!answer || wrongs.length < 2) return null;
+    return { ...base, highlight: highlight && sentence.includes(highlight) ? highlight : "", answer, wrongs };
+  }
+  return null;
 }

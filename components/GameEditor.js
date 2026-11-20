@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { adminFetch } from "@/lib/adminFetch";
 import { EXAM_TERMS, ExamContext } from "@/lib/examTerm";
-import { GAME_DEFAULTS, GAME_LEVELS, GAME_TYPES, MAX_GAME_ITEMS } from "@/lib/gameScoring";
+import { GAME_DEFAULTS, GAME_LEVELS, GAME_TYPES, QUIZ_KINDS, BATTLE_ROUNDS, maxItems, quizPlayable, levelLabel, quizKindLabel } from "@/lib/gameScoring";
+import BattleItemEditor, { emptyQuizItem } from "@/components/BattleItemEditor";
 import { GenerateSkeleton } from "@/components/Skeleton";
 import PassagePicker from "@/components/PassagePicker";
 
@@ -11,7 +12,8 @@ function newId() {
   return crypto.randomUUID();
 }
 
-function emptyItem(type) {
+function emptyItem(type, level) {
+  if (type === "battle") return emptyQuizItem("card", level);
   return type === "speed"
     ? { id: newId(), korean: "", answer: "", alternatives: [] }
     : { id: newId(), sentence: "", korean: "", highlight: "", answer: "", wrongs: ["", "", ""], explanation: "" };
@@ -30,13 +32,23 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
   const typeLocked = (initial.items || []).length > 0 && !!initial.id; // 저장된 게임은 종류를 못 바꿈 (문제 모양이 달라서)
 
   // AI 생성
-  const [count, setCount] = useState(10);
+  const [count, setCount] = useState(initial.type === "battle" ? 16 : 10);
   const [topic, setTopic] = useState("");
   const [passage, setPassage] = useState("");
   const [instruction, setInstruction] = useState("");
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState("");
   const [formError, setFormError] = useState("");
+  // 문법 배틀: 만들 레벨·종류, 목록에서 볼 레벨
+  const [genLevels, setGenLevels] = useState(["easy", "mid", "hard"]);
+  const [genKinds, setGenKinds] = useState(QUIZ_KINDS.map((k) => k.key));
+  const [levelFilter, setLevelFilter] = useState("all");
+  const MAX = maxItems(type);
+  const isBattle = type === "battle";
+
+  function toggle(list, setList, key) {
+    setList(list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
+  }
 
   function changeType(t) {
     if (t === type) return;
@@ -44,6 +56,7 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
     setType(t);
     setItems([]);
     setAnswerSeconds(GAME_DEFAULTS[t].answerSeconds);
+    setCount(t === "battle" ? 16 : 10);
     if (t === "speed") setShowSeconds(GAME_DEFAULTS.speed.showSeconds);
   }
 
@@ -62,11 +75,50 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
     });
   }
 
+  async function callGenerate(payload) {
+    const res = await adminFetch("/api/generate-game", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    let data;
+    try {
+      data = await res.json();
+    } catch {
+      throw new Error(`응답을 받지 못했어요 (상태 코드 ${res.status}). 개수를 줄여 다시 시도해 보세요.`);
+    }
+    if (!res.ok) throw new Error(data.error || `오류 (${res.status})`);
+    return Array.isArray(data.items) ? data.items : [];
+  }
+
+  // 문법 배틀: 고른 레벨마다 따로 만들기 (동시에)
+  async function generateBattle() {
+    if (!genLevels.length) return setGenError("만들 레벨을 하나 이상 골라 주세요.");
+    if (!genKinds.length) return setGenError("문제 종류를 하나 이상 골라 주세요.");
+    const room = MAX - items.length;
+    if (room <= 0) return setGenError(`문제는 최대 ${MAX}개까지예요.`);
+    const per = Math.max(1, Math.min(count, Math.floor(room / genLevels.length)));
+    setGenerating(true);
+    const results = await Promise.allSettled(
+      genLevels.map((lv) => callGenerate({ type, level: lv, kinds: genKinds, count: per, topic, passage, customInstruction: instruction }))
+    );
+    const made = [];
+    const errors = [];
+    results.forEach((r, i) => {
+      if (r.status === "fulfilled") made.push(...r.value.map((it) => ({ ...emptyQuizItem(it.kind, genLevels[i]), ...it, level: genLevels[i], id: newId() })));
+      else errors.push(`${levelLabel(genLevels[i])} 레벨: ${r.reason?.message || "오류"}`);
+    });
+    setItems((prev) => [...prev, ...made].slice(0, MAX));
+    if (errors.length) setGenError(errors.join(" / "));
+    setGenerating(false);
+  }
+
   async function generate() {
     setGenError("");
-    const room = MAX_GAME_ITEMS - items.length;
+    if (isBattle) return generateBattle();
+    const room = MAX - items.length;
     if (room <= 0) {
-      setGenError(`문제는 최대 ${MAX_GAME_ITEMS}개까지예요.`);
+      setGenError(`문제는 최대 ${MAX}개까지예요.`);
       return;
     }
     setGenerating(true);
@@ -96,7 +148,7 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
               explanation: String(it.explanation || ""),
             }
       );
-      setItems((prev) => [...prev, ...made].slice(0, MAX_GAME_ITEMS));
+      setItems((prev) => [...prev, ...made].slice(0, MAX));
     } catch (err) {
       setGenError(err.message);
     } finally {
@@ -108,8 +160,9 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
     e.preventDefault();
     setFormError("");
     if (!title.trim()) return setFormError("게임 제목을 입력해 주세요.");
-    const cleaned =
-      type === "speed"
+    const cleaned = isBattle
+      ? items.map((it) => ({ ...it, sentence: it.sentence.trim() })).filter((it) => it.sentence)
+      : type === "speed"
         ? items
             .map((it) => ({ ...it, korean: it.korean.trim(), answer: it.answer.trim(), alternatives: it.alternatives.map((s) => s.trim()).filter(Boolean) }))
             .filter((it) => it.korean || it.answer)
@@ -125,11 +178,21 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
             }))
             .filter((it) => it.sentence || it.answer);
     const bad = cleaned.findIndex((it) =>
-      type === "speed" ? !it.korean || !it.answer : !it.sentence || !it.answer || it.wrongs.filter(Boolean).length < 1
+      isBattle
+        ? !quizPlayable(it)
+        : type === "speed" ? !it.korean || !it.answer : !it.sentence || !it.answer || it.wrongs.filter(Boolean).length < 1
     );
     if (bad !== -1) {
       return setFormError(
-        type === "speed"
+        isBattle
+          ? `${bad + 1}번 문제(${levelLabel(cleaned[bad].level)} · ${quizKindLabel(cleaned[bad].kind)}): ${
+              cleaned[bad].kind === "error"
+                ? "밑줄 [[ ]] 3개 이상과 바른 표현을 적어 주세요."
+                : cleaned[bad].kind === "blank"
+                ? "문장에 빈칸 ___ 과 정답을 적어 주세요."
+                : "정답 카드와 오답 카드(1개 이상)를 적어 주세요."
+            }`
+          : type === "speed"
           ? `${bad + 1}번 문제: 한국어와 정답을 모두 적어 주세요.`
           : `${bad + 1}번 문제: 문장, 정답 카드, 오답 카드(1개 이상)를 적어 주세요.`
       );
@@ -183,7 +246,7 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
                 ))}
               </div>
             </div>
-            <div className="field">
+            {!isBattle && <div className="field">
               <label>난이도</label>
               <div className="game-seg">
                 {GAME_LEVELS.map((l) => (
@@ -192,7 +255,7 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
                   </button>
                 ))}
               </div>
-            </div>
+            </div>}
           </div>
           <div className="game-form-row">
             {type === "speed" && (
@@ -214,12 +277,40 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
 
         <div className="card">
           <h3>AI로 문제 만들기</h3>
-          <p className="muted" style={{ marginBottom: 12 }}>
-            위에서 고른 난이도({GAME_LEVELS.find((l) => l.key === level)?.label})에 맞춰 만들어요. 만든 뒤 아래에서 고칠 수 있어요.
-          </p>
+          {isBattle ? (
+            <>
+              <p className="muted" style={{ marginBottom: 12 }}>
+                학생이 시작할 때 고르는 레벨(하/중/상)마다 문제가 따로 있어야 해요. 한 판에 학생 {BATTLE_ROUNDS}문제 + AI 봇 {BATTLE_ROUNDS}문제를 쓰니 레벨마다 {BATTLE_ROUNDS * 2}개 이상이면 좋아요. (모자라면 라운드 수가 줄어요)
+              </p>
+              <div className="field">
+                <label>만들 레벨</label>
+                <div className="game-seg">
+                  {GAME_LEVELS.map((l) => (
+                    <button key={l.key} type="button" className={genLevels.includes(l.key) ? "btn btn-accent" : "btn btn-outline"} onClick={() => toggle(genLevels, setGenLevels, l.key)}>
+                      {l.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="field">
+                <label>문제 종류 (섞어서 만들어요)</label>
+                <div className="game-seg">
+                  {QUIZ_KINDS.map((k) => (
+                    <button key={k.key} type="button" className={genKinds.includes(k.key) ? "btn btn-accent" : "btn btn-outline"} onClick={() => toggle(genKinds, setGenKinds, k.key)}>
+                      {k.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          ) : (
+            <p className="muted" style={{ marginBottom: 12 }}>
+              위에서 고른 난이도({GAME_LEVELS.find((l) => l.key === level)?.label})에 맞춰 만들어요. 만든 뒤 아래에서 고칠 수 있어요.
+            </p>
+          )}
           <div className="game-form-row">
             <div className="field">
-              <label>개수</label>
+              <label>{isBattle ? "레벨마다 개수" : "개수"}</label>
               <input type="number" min={1} max={20} value={count} onChange={(e) => setCount(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} />
             </div>
             <div className="field" style={{ flex: 3 }}>
@@ -239,7 +330,7 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
             <input type="text" value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="예: 관계대명사 위주로" maxLength={500} />
           </div>
           <button type="button" className="btn btn-accent" onClick={generate} disabled={generating}>
-            {generating ? "만드는 중..." : `문제 ${count}개 만들기`}
+            {generating ? "만드는 중..." : isBattle ? `레벨 ${genLevels.length}개 × ${count}개 만들기` : `문제 ${count}개 만들기`}
           </button>
           {genError && <p className="error-text" style={{ marginTop: 8 }}>{genError}</p>}
           {generating && <div style={{ marginTop: 16 }}><GenerateSkeleton label="AI가 게임 문제를 만드는 중이에요" count={2} /></div>}
@@ -247,9 +338,18 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
 
         <div className="section" style={{ marginTop: 24 }}>
           <h3>
-            문제 {items.length}개 <span className="muted">(최대 {MAX_GAME_ITEMS}개)</span>
+            문제 {items.length}개 <span className="muted">(최대 {MAX}개)</span>
           </h3>
-          {items.map((it, i) => (
+          {isBattle && (
+            <div className="game-seg" style={{ marginBottom: 12 }}>
+              {[{ key: "all", label: "전체" }, ...GAME_LEVELS].map((l) => (
+                <button key={l.key} type="button" className={levelFilter === l.key ? "btn btn-accent" : "btn btn-outline"} onClick={() => setLevelFilter(l.key)}>
+                  {l.label} {l.key === "all" ? items.length : items.filter((it) => it.level === l.key).length}
+                </button>
+              ))}
+            </div>
+          )}
+          {items.map((it, i) => isBattle && levelFilter !== "all" && it.level !== levelFilter ? null : (
             <div className="card game-item-edit" key={it.id}>
               <div className="game-item-head">
                 <strong>{i + 1}번</strong>
@@ -265,7 +365,9 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
                   </button>
                 </div>
               </div>
-              {type === "speed" ? (
+              {isBattle ? (
+                <BattleItemEditor item={it} onChange={(patch) => update(it.id, patch)} />
+              ) : type === "speed" ? (
                 <>
                   <div className="field">
                     <label>한국어 (학생에게 잠깐 보여 줌)</label>
@@ -335,8 +437,8 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
             type="button"
             className="btn btn-outline"
             style={{ marginTop: 12 }}
-            disabled={items.length >= MAX_GAME_ITEMS}
-            onClick={() => setItems((p) => [...p, emptyItem(type)])}
+            disabled={items.length >= MAX}
+            onClick={() => setItems((p) => [...p, emptyItem(type, levelFilter === "all" ? "mid" : levelFilter)])}
           >
             + 문제 직접 추가
           </button>

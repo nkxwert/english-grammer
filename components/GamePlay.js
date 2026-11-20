@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { CORRECT_SIMILARITY, bestMatch, roundPoints, shuffle } from "@/lib/gameScoring";
 
 // 남은 시간 (초, 소수) — 100ms마다 다시 그림
-function useCountdown(running, seconds, startKey) {
+export function useCountdown(running, seconds, startKey) {
   const [left, setLeft] = useState(seconds);
   const startRef = useRef(0);
   useEffect(() => {
@@ -21,7 +21,7 @@ function useCountdown(running, seconds, startKey) {
   return left;
 }
 
-function TimeBar({ left, total, warn = 5 }) {
+export function TimeBar({ left, total, warn = 5 }) {
   const pct = total > 0 ? (left / total) * 100 : 0;
   return (
     <div className={`game-timebar${left <= warn ? " warn" : ""}`} aria-hidden="true">
