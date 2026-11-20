@@ -60,7 +60,7 @@ function AdminRanking({ gameId }) {
 
   async function removeStudent(row) {
     if (!window.confirm(`"${displayName(row)}"의 기록을 모두 지울까요?`)) return;
-    const mine = scores.filter((s) => (row.playerId ? s.playerId === row.playerId : !s.playerId && s.name === row.name && s.numberMasked === row.numberMasked));
+    const mine = scores.filter((s) => (row.playerId ? s.playerId === row.playerId && (s.nickname || "") === (row.nickname || "") : !s.playerId && s.name === row.name && s.numberMasked === row.numberMasked));
     try {
       await Promise.all(mine.map((s) => deleteDoc(doc(db, "gameScores", s.id))));
       setScores((prev) => prev.filter((s) => !mine.includes(s)));
