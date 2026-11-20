@@ -31,7 +31,6 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
   const [items, setItems] = useState(initial.items || []);
   const [roundCount, setRoundCount] = useState(initial.roundCount ?? BATTLE_ROUNDS);
   const [hidden, setHidden] = useState(initial.hidden === true);
-  const typeLocked = (initial.items || []).length > 0 && !!initial.id; // 저장된 게임은 종류를 못 바꿈 (문제 모양이 달라서)
 
   // AI 생성
   const [count, setCount] = useState(initial.type === "battle" ? 20 : 10);
@@ -43,23 +42,15 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
   const [formError, setFormError] = useState("");
   // 문법 배틀: 만들 레벨·종류, 목록에서 볼 레벨
   const [genLevels, setGenLevels] = useState(["easy", "mid", "hard"]);
-  const [genKinds, setGenKinds] = useState(QUIZ_KINDS.map((k) => k.key));
+  // 레벨마다 종류별로 만들 개수 (0이면 그 종류는 안 만듦)
+  const [kindCounts, setKindCounts] = useState(() => Object.fromEntries(QUIZ_KINDS.map((k) => [k.key, 5])));
+  const perLevel = QUIZ_KINDS.reduce((sum, k) => sum + (Number(kindCounts[k.key]) || 0), 0);
   const [levelFilter, setLevelFilter] = useState("all");
   const MAX = maxItems(type);
   const isBattle = type === "battle";
 
   function toggle(list, setList, key) {
     setList(list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
-  }
-
-  function changeType(t) {
-    if (t === type) return;
-    if (items.length && !window.confirm("게임 종류를 바꾸면 지금 문제가 모두 지워져요. 바꿀까요?")) return;
-    setType(t);
-    setItems([]);
-    setAnswerSeconds(GAME_DEFAULTS[t].answerSeconds);
-    setCount(t === "battle" ? 20 : 10);
-    if (t === "speed") setShowSeconds(GAME_DEFAULTS.speed.showSeconds);
   }
 
   function update(id, patch) {
@@ -94,21 +85,26 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
   }
 
   // 문법 배틀: 고른 레벨마다 따로 만들기 (동시에)
+  // 문법 배틀: 고른 레벨 × 종류마다 정한 개수만큼 따로 만들기 (동시에)
   async function generateBattle() {
     if (!genLevels.length) return setGenError("만들 레벨을 하나 이상 골라 주세요.");
-    if (!genKinds.length) return setGenError("문제 종류를 하나 이상 골라 주세요.");
+    if (!perLevel) return setGenError("만들 문제 개수를 1개 이상 정해 주세요.");
+    const total = perLevel * genLevels.length;
     const room = MAX - items.length;
-    if (room <= 0) return setGenError(`문제는 최대 ${MAX}개까지예요.`);
-    const per = Math.max(1, Math.min(count, Math.floor(room / genLevels.length)));
+    if (total > room) return setGenError(`문제는 최대 ${MAX}개까지예요. 지금 ${items.length}개라 ${room}개까지 더 만들 수 있어요. 개수를 줄여 주세요.`);
+    const jobs = genLevels.flatMap((lv) =>
+      QUIZ_KINDS.filter((k) => Number(kindCounts[k.key]) > 0).map((k) => ({ level: lv, kind: k.key, count: Number(kindCounts[k.key]) }))
+    );
     setGenerating(true);
     const results = await Promise.allSettled(
-      genLevels.map((lv) => callGenerate({ type, level: lv, kinds: genKinds, count: per, topic, passage, customInstruction: instruction }))
+      jobs.map((j) => callGenerate({ type, level: j.level, kinds: [j.kind], count: j.count, topic, passage, customInstruction: instruction }))
     );
     const made = [];
     const errors = [];
     results.forEach((r, i) => {
-      if (r.status === "fulfilled") made.push(...r.value.map((it) => ({ ...emptyQuizItem(it.kind, genLevels[i]), ...it, level: genLevels[i], id: newId() })));
-      else errors.push(`${levelLabel(genLevels[i])} 레벨: ${r.reason?.message || "오류"}`);
+      const j = jobs[i];
+      if (r.status === "fulfilled") made.push(...r.value.slice(0, j.count).map((it) => ({ ...emptyQuizItem(it.kind, j.level), ...it, level: j.level, id: newId() })));
+      else errors.push(`${levelLabel(j.level)} · ${quizKindLabel(j.kind)}: ${r.reason?.message || "오류"}`);
     });
     setItems((prev) => [...prev, ...made].slice(0, MAX));
     if (errors.length) setGenError(errors.join(" / "));
@@ -311,14 +307,26 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
                 </div>
               </div>
               <div className="field">
-                <label>문제 종류 (섞어서 만들어요)</label>
-                <div className="game-seg">
+                <label>레벨마다 종류별 개수 (0이면 안 만들어요)</label>
+                <div className="kind-counts">
                   {QUIZ_KINDS.map((k) => (
-                    <button key={k.key} type="button" className={genKinds.includes(k.key) ? "btn btn-accent" : "btn btn-outline"} onClick={() => toggle(genKinds, setGenKinds, k.key)}>
-                      {k.label}
-                    </button>
+                    <label key={k.key} className="kind-count">
+                      <span>{k.label}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={20}
+                        value={kindCounts[k.key]}
+                        onChange={(e) =>
+                          setKindCounts((c) => ({ ...c, [k.key]: e.target.value === "" ? "" : Math.max(0, Math.min(20, Math.round(Number(e.target.value)) || 0)) }))
+                        }
+                      />
+                    </label>
                   ))}
                 </div>
+                <p className="muted" style={{ marginTop: 6 }}>
+                  레벨마다 {perLevel}개 × {genLevels.length}레벨 = 총 {perLevel * genLevels.length}개를 만들어요.
+                </p>
               </div>
             </>
           ) : (
@@ -327,10 +335,12 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
             </p>
           )}
           <div className="game-form-row">
-            <div className="field">
-              <label>{isBattle ? "레벨마다 개수" : "개수"}</label>
-              <input type="number" min={1} max={20} value={count} onChange={(e) => setCount(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} />
-            </div>
+            {!isBattle && (
+              <div className="field">
+                <label>개수</label>
+                <input type="number" min={1} max={20} value={count} onChange={(e) => setCount(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} />
+              </div>
+            )}
             <div className="field" style={{ flex: 3 }}>
               <label>주제 (선택)</label>
               <input type="text" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="예: 환경 보호, 학교 축제" maxLength={200} />
@@ -348,7 +358,7 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
             <input type="text" value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="예: 관계대명사 위주로" maxLength={500} />
           </div>
           <button type="button" className="btn btn-accent" onClick={generate} disabled={generating}>
-            {generating ? "만드는 중..." : isBattle ? `레벨 ${genLevels.length}개 × ${count}개 만들기` : `문제 ${count}개 만들기`}
+            {generating ? "만드는 중..." : isBattle ? `문제 ${perLevel * genLevels.length}개 만들기` : `문제 ${count}개 만들기`}
           </button>
           {genError && <p className="error-text" style={{ marginTop: 8 }}>{genError}</p>}
           {generating && <div style={{ marginTop: 16 }}><GenerateSkeleton label="AI가 게임 문제를 만드는 중이에요" count={2} /></div>}
