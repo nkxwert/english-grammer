@@ -10,7 +10,6 @@ import { withTimeout } from "@/lib/withTimeout";
 import { useExamColor } from "@/lib/useExam";
 import { trackUsage } from "@/lib/usage";
 import {
-  BATTLE_ROUNDS,
   GAME_LEVELS,
   NICKNAME_MAX,
   battleLevelCounts,
@@ -30,6 +29,7 @@ import {
 import GamePlay, { Countdown } from "@/components/GamePlay";
 import BattlePlay from "@/components/BattlePlay";
 import LoadingDots from "@/components/LoadingDots";
+import { loadSiteSettings } from "@/lib/siteSettings";
 import LiveLeaderboard, { Confetti, Podium, useCountUp } from "@/components/LiveLeaderboard";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 
@@ -109,7 +109,7 @@ function LevelPicker({ counts, picked, onPick, onBack }) {
               key={l.key}
               type="button"
               className={`battle-level lv-${l.key}${picked === l.key ? " picked" : ""}`}
-              disabled={n < 2}
+              disabled={n < 1}
               onClick={() => onPick(l.key)}
             >
               <span className="battle-level-head">
@@ -117,7 +117,7 @@ function LevelPicker({ counts, picked, onPick, onBack }) {
                 <span className="battle-level-mult">점수 ×{l.multiplier}</span>
               </span>
               <span className="battle-level-self">{l.self}</span>
-              <span className="battle-level-desc">{n < 2 ? "아직 문제가 없어요" : l.selfDesc}</span>
+              <span className="battle-level-desc">{n < 1 ? "아직 문제가 없어요" : l.selfDesc}</span>
             </button>
           );
         })}
@@ -129,11 +129,9 @@ function LevelPicker({ counts, picked, onPick, onBack }) {
   );
 }
 
-// 레벨 문제를 섞어 내 문제·봇 문제로 나눔 (문제가 모자라면 라운드 수를 줄임, 같은 문제는 안 나옴)
+// 고른 레벨 문제 중에서 매 판 무작위로 뽑기 (같은 문제는 한 판에 한 번만, 모자라면 있는 만큼)
 function dealBattle(game, level) {
-  const pool = shuffle(playableItems(game).filter((it) => it.level === level));
-  const rounds = Math.max(1, Math.min(BATTLE_ROUNDS, Math.floor(pool.length / 2)));
-  return { mine: pool.slice(0, rounds), bot: pool.slice(rounds, rounds * 2) };
+  return shuffle(playableItems(game).filter((it) => it.level === level)).slice(0, game.roundCount);
 }
 
 // 결과 점수: 0부터 올라가는 숫자
@@ -150,7 +148,8 @@ export default function GamePage() {
   const [player, setPlayer] = useState({ nickname: "", playerId: "" });
   const [formError, setFormError] = useState("");
   const [items, setItems] = useState([]);
-  const [battle, setBattle] = useState(null); // { level, mine, bot }
+  const [battle, setBattle] = useState(null); // { level, items }
+  const [gamesMode, setGamesMode] = useState(null); // 사이트 설정: "battle" = 문법 배틀만
   const [result, setResult] = useState(null);
   const [saveState, setSaveState] = useState(""); // saving | saved | error
   const [ranked, setRanked] = useState(null);
@@ -161,6 +160,7 @@ export default function GamePage() {
 
   useEffect(() => {
     setPlayer(loadPlayer());
+    loadSiteSettings().then((d) => setGamesMode(d.gamesMode));
   }, []);
 
   useEffect(() => {
@@ -203,7 +203,7 @@ export default function GamePage() {
     setRound((r) => r + 1);
     if (game.type === "battle") {
       const lv = level || battle?.level || "mid";
-      setBattle({ level: lv, ...dealBattle(game, lv) });
+      setBattle({ level: lv, items: dealBattle(game, lv) });
     } else {
       setItems(playableItems(game)); // 문제 순서는 선생님이 정한 대로 (모두 같은 조건으로 경쟁)
     }
@@ -256,15 +256,20 @@ export default function GamePage() {
     }
   }
 
-  if (game === undefined) return <LoadingDots full label="게임을 불러오는 중" />;
+  if (game === undefined || gamesMode === null) return <LoadingDots full label="게임을 불러오는 중" />;
 
-  if (game === null) {
+  // "문법 배틀만" 설정이면 다른 게임은 학생에게 안 보임
+  const blocked = game && gamesMode === "battle" && game.type !== "battle";
+  const backHref = gamesMode === "battle" ? "/" : "/games";
+  const backLabel = gamesMode === "battle" ? "← 홈" : "← 게임 목록";
+
+  if (game === null || blocked) {
     return (
       <div className="page">
         <div className="topbar">
           <div className="brand">게임</div>
           <div className="actions">
-            <Link href="/games">← 게임 목록</Link>
+            <Link href={backHref}>{backLabel}</Link>
           </div>
         </div>
         <NotFoundDisplay reason={loadError || "이 게임을 찾을 수 없어요. 게임 목록에서 다시 골라 주세요."} />
@@ -279,7 +284,7 @@ export default function GamePage() {
   const newBest = !!result && myRank >= 0 && (myBeforeRank < 0 || ranked[myRank].score > beforeRanked[myBeforeRank].score);
   const celebrate = newBest; // 첫 기록·최고 기록 경신이면 색종이
   const advice = result && isBattle ? levelAdvice(battle.level, result.correct, result.total) : null;
-  const canPlay = (lv) => counts && counts[lv] >= 2;
+  const canPlay = (lv) => counts && counts[lv] >= 1;
 
   return (
     <div className="page game-page fade-in">
@@ -298,7 +303,7 @@ export default function GamePage() {
               그만하기
             </button>
           ) : (
-            <Link href="/games">← 게임 목록</Link>
+            <Link href={backHref}>{backLabel}</Link>
           )}
         </div>
       </div>
@@ -313,7 +318,7 @@ export default function GamePage() {
             <h1 className="hero-title">{game.title}</h1>
             <p className="muted">
               {isBattle
-                ? `AI 봇과 번갈아 가며 문법 퀴즈(문법 카드 · 틀린 곳 고르기 · 빈칸 채우기)를 풀어요. 한 사람당 ${BATTLE_ROUNDS}문제, 문제당 ${game.answerSeconds}초. 빨리 맞힐수록, 어려운 레벨일수록 점수가 커요.`
+                ? `고른 레벨에서 무작위로 나오는 문법 퀴즈(문법 카드 · 틀린 곳 고르기 · 빈칸 채우기) ${game.roundCount}문제, 문제당 ${game.answerSeconds}초. 빨리 맞힐수록, 어려운 레벨일수록 점수가 커요. 문제를 풀 때마다 랭킹에서 몇 위까지 올라갔는지 보여 줘요.`
                 : game.type === "speed"
                 ? `한국어 문장이 ${game.showSeconds}초 동안 보였다가 사라져요. 기억해서 영어로 쓰세요. 정답과 비슷할수록, 빠를수록 점수가 커요. (문제당 ${game.answerSeconds}초)`
                 : `영어 문장에 쓰인 문법을 카드 4장 중에서 고르세요. 빨리 맞힐수록 점수가 커요. (문제당 ${game.answerSeconds}초)`}{" "}
@@ -353,7 +358,11 @@ export default function GamePage() {
 
       {phase === "countdown" && (
         <>
-          {isBattle && <p className="battle-vs">{player.nickname} <span>VS</span> 🤖 AI 봇 · {levelLabel(battle.level)} 레벨</p>}
+          {isBattle && (
+            <p className="battle-vs">
+              {player.nickname} <span>·</span> {levelLabel(battle.level)} 레벨 <span>·</span> {battle.items.length}문제
+            </p>
+          )}
           <Countdown onDone={() => setPhase("play")} />
         </>
       )}
@@ -365,8 +374,8 @@ export default function GamePage() {
             game={game}
             level={battle.level}
             nickname={player.nickname}
-            myItems={battle.mine}
-            botItems={battle.bot}
+            items={battle.items}
+            others={(ranked || []).filter((r) => !isMine(r, player.playerId))}
             onFinish={finish}
           />
         ) : (
@@ -377,15 +386,10 @@ export default function GamePage() {
         <div className="fade-in">
           <div className="card game-result pop-in">
             <p className="muted">{game.title}</p>
-            {isBattle && (
-              <p className={`battle-outcome ${result.score > result.botScore ? "win" : result.score < result.botScore ? "lose" : "draw"}`}>
-                {result.score > result.botScore ? "🎉 승리!" : result.score < result.botScore ? "아쉽게 패배" : "무승부"}
-              </p>
-            )}
             <ResultScore score={result.score} />
             {isBattle && (
               <p className="muted">
-                🤖 AI 봇 {result.botScore.toLocaleString()}점 · {levelLabel(battle.level)} 레벨 (×{GAME_LEVELS.find((l) => l.key === battle.level)?.multiplier})
+                {levelLabel(battle.level)} 레벨 (점수 ×{GAME_LEVELS.find((l) => l.key === battle.level)?.multiplier})
               </p>
             )}
             <p>
@@ -419,9 +423,11 @@ export default function GamePage() {
                   레벨 다시 고르기
                 </button>
               )}
-              <Link href="/games" className="btn btn-outline">
-                다른 게임
-              </Link>
+              {gamesMode === "all" && (
+                <Link href="/games" className="btn btn-outline">
+                  다른 게임
+                </Link>
+              )}
             </div>
           </div>
           <section className="section" style={{ marginTop: 28 }}>

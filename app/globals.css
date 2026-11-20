@@ -3282,3 +3282,33 @@ th {
   .live-row { transition: none; }
   .live-row.climbed { animation: none; }
 }
+
+/* 문법 배틀: 문제마다 나오는 작은 리더보드 */
+.battle-board.solo .battle-player.rank { text-align: right; opacity: 1; }
+.battle-board.solo .battle-player.rank small { font-size: 13px; color: var(--muted); font-weight: 500; }
+
+.mini-board { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--paper-raised); border: 1px solid var(--line); }
+.mini-board-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: 14px; }
+.mini-board-head strong { font-variant-numeric: tabular-nums; }
+.mini-board-head strong.up { color: var(--good); animation: pop-in 0.3s ease 0.9s both; }
+.mini-board-rows { position: relative; overflow: hidden; }
+.mini-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--paper);
+  font-size: 14px;
+  transition: transform 0.9s cubic-bezier(0.25, 0.8, 0.25, 1);
+}
+.mini-row.me { z-index: 2; background: var(--accent-soft); border: 2px solid var(--accent); font-weight: 700; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1); }
+.mini-rank { width: 26px; text-align: center; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mini-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-score { font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .mini-row { transition: none; } }

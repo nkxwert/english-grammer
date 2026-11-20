@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BOT_ACCURACY, blankCorrect, levelMultiplier, roundPoints, shuffle, splitMarked } from "@/lib/gameScoring";
+import { blankCorrect, displayName, levelMultiplier, roundPoints, runningRank, shuffle, splitMarked } from "@/lib/gameScoring";
 import { TimeBar, useCountdown } from "@/components/GamePlay";
 
 const CIRCLED = ["①", "②", "③", "④", "⑤"];
 const CARD_MARKS = ["▲", "◆", "●", "■"];
-const BOT_NAME = "AI 봇";
 
 function Highlighted({ sentence, highlight }) {
   const i = highlight ? sentence.indexOf(highlight) : -1;
@@ -143,7 +142,7 @@ function correctText(item) {
   return item.answer;
 }
 
-function Feedback({ item, result, who, onNext, nextLabel }) {
+function Feedback({ item, result, onNext, nextLabel, children }) {
   const btnRef = useRef(null);
   useEffect(() => {
     btnRef.current?.focus();
@@ -151,10 +150,7 @@ function Feedback({ item, result, who, onNext, nextLabel }) {
   return (
     <div className={`game-feedback ${result.correct ? "good" : "bad"} pop-in`}>
       <div className="game-feedback-top">
-        <span className="game-feedback-badge">
-          {who === "bot" ? "🤖 " : ""}
-          {result.correct ? "정답!" : result.picked === null ? "시간 초과" : "오답"}
-        </span>
+        <span className="game-feedback-badge">{result.correct ? "정답!" : result.picked === null ? "시간 초과" : "오답"}</span>
         <span className="game-feedback-pts">+{result.points.toLocaleString()}</span>
       </div>
       <p className="game-answer">
@@ -162,6 +158,7 @@ function Feedback({ item, result, who, onNext, nextLabel }) {
       </p>
       {item.korean && <p className="muted" style={{ marginTop: 4 }}>{item.korean}</p>}
       {item.explanation && <p style={{ marginTop: 4 }}>{item.explanation}</p>}
+      {children}
       <button ref={btnRef} type="button" className="btn btn-accent game-next" onClick={onNext}>
         {nextLabel}
       </button>
@@ -169,8 +166,8 @@ function Feedback({ item, result, who, onNext, nextLabel }) {
   );
 }
 
-// 내 차례
-function MyTurn({ item, limit, onAnswer, picked }) {
+// 한 문제
+function QuizTurn({ item, limit, onAnswer, picked }) {
   const [cards] = useState(() => (item.kind === "card" ? shuffle([item.answer, ...item.wrongs.filter((w) => w.trim())]) : []));
   const done = picked !== undefined;
   const left = useCountdown(!done, limit, item.id);
@@ -188,136 +185,139 @@ function MyTurn({ item, limit, onAnswer, picked }) {
   );
 }
 
-// AI 봇 차례: 문제를 같이 보여 주고 잠깐 "생각"한 뒤 답을 고름
-function BotTurn({ item, level, limit, onAnswer, picked }) {
-  const [cards] = useState(() => (item.kind === "card" ? shuffle([item.answer, ...item.wrongs.filter((w) => w.trim())]) : []));
-  const done = picked !== undefined;
+const MINI_ROW = 40;
+
+// 문제마다 나오는 작은 리더보드: 지금까지 점수로 친구들 최고 기록 사이에서 몇 위인지,
+// 내 줄이 이전 자리에서 새 자리로 올라감 (내 주변 몇 줄만)
+function MiniBoard({ others, nickname, fromScore, toScore }) {
+  const total = others.length + 1;
+  const fromIdx = runningRank(others, fromScore);
+  const toIdx = runningRank(others, toScore);
+  const [moved, setMoved] = useState(false);
   useEffect(() => {
-    const think = 1400 + Math.random() * 1800;
-    const t = setTimeout(() => {
-      const right = Math.random() < (BOT_ACCURACY[level] ?? 0.65);
-      let choice;
-      if (item.kind === "error") {
-        const others = splitMarked(item.sentence)
-          .filter((p) => p.mark >= 0 && p.mark !== item.wrongIndex)
-          .map((p) => p.mark);
-        choice = right || !others.length ? item.wrongIndex : others[Math.floor(Math.random() * others.length)];
-      } else if (item.kind === "blank") {
-        choice = right ? item.answers[0] : ""; // 틀리면 "?"로 표시
-      } else {
-        const wrongs = cards.filter((c) => c !== item.answer);
-        choice = right || !wrongs.length ? item.answer : wrongs[Math.floor(Math.random() * wrongs.length)];
-      }
-      // 봇이 쓴 시간: 제한 시간의 25~70%
-      onAnswer(choice, limit * (0.3 + Math.random() * 0.45));
-    }, think);
+    const t = setTimeout(() => setMoved(true), 350);
     return () => clearTimeout(t);
-  }, [item.id]);
+  }, []);
+
+  // 보여 줄 친구 줄: 새 자리 위로 2줄, 아래로 1줄 (+ 이전 자리 근처는 아래에 1줄)
+  const lo = Math.max(0, toIdx - 2);
+  const hi = Math.min(others.length, toIdx + 2);
+  const shown = others.slice(lo, hi); // 친구들 (점수 높은 순)
+  // 내 줄 자리 (창 안에서): 움직이기 전엔 이전 자리, 창보다 아래면 맨 아래 밖에서 올라옴
+  const myFromSlot = Math.min(Math.max(fromIdx, lo) - lo, shown.length);
+  const myToSlot = toIdx - lo;
+  const mySlot = moved ? myToSlot : myFromSlot;
+  const rows = shown.length + 1;
+  const climbed = fromIdx - toIdx;
+
   return (
-    <div className="game-round">
-      <div className="battle-bot-status" aria-live="polite">
-        {done ? (
-          "🤖 AI 봇이 답했어요"
-        ) : (
-          <>
-            🤖 AI 봇이 생각 중
-            <span className="gen-sk-dots" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </span>
-          </>
-        )}
+    <div className="mini-board">
+      <div className="mini-board-head">
+        <span>🏆 지금 내 순위</span>
+        <strong className={climbed > 0 ? "up" : ""}>
+          {climbed > 0 ? `${fromIdx + 1}위 → ${toIdx + 1}위 ▲${climbed}` : `${toIdx + 1}위`}
+          <span className="muted"> / {total}명</span>
+        </strong>
       </div>
-      <QuizBoard item={item} picked={done ? picked : undefined} cards={cards} />
+      {others.length === 0 ? (
+        <p className="muted" style={{ margin: "6px 0 0" }}>아직 다른 친구 기록이 없어요. 지금 1등이에요!</p>
+      ) : (
+        <div className="mini-board-rows" style={{ height: rows * MINI_ROW }}>
+          {shown.map((r, i) => {
+            // 친구 줄: 내 줄이 지나가면 한 칸 아래로
+            const slot = i + (i >= mySlot ? 1 : 0);
+            return (
+              <div key={r.id} className="mini-row" style={{ transform: `translateY(${slot * MINI_ROW}px)` }}>
+                <span className="mini-rank">{lo + slot + 1}</span>
+                <span className="mini-name">{displayName(r)}</span>
+                <span className="mini-score">{r.score.toLocaleString()}</span>
+              </div>
+            );
+          })}
+          <div className="mini-row me" style={{ transform: `translateY(${mySlot * MINI_ROW}px)` }}>
+            <span className="mini-rank">{(moved ? toIdx : fromIdx) + 1}</span>
+            <span className="mini-name">{nickname} (나)</span>
+            <span className="mini-score">{(moved ? toScore : fromScore).toLocaleString()}</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function Scoreboard({ nickname, my, bot, turn, round, rounds, myStreak }) {
+function Scoreboard({ nickname, score, index, total, streak, rank, players }) {
   return (
-    <div className="battle-board">
-      <div className={`battle-player${turn === "me" ? " active" : ""}`}>
+    <div className="battle-board solo">
+      <div className="battle-player active">
         <span className="battle-player-name">
           {nickname}
-          {myStreak >= 2 && <span className="game-streak"> 🔥{myStreak}</span>}
+          {streak >= 2 && <span className="game-streak"> 🔥{streak}</span>}
         </span>
-        <span className="battle-player-score">{my.toLocaleString()}</span>
+        <span className="battle-player-score">{score.toLocaleString()}</span>
       </div>
       <div className="battle-round">
         <span>
-          {round}/{rounds}
+          {index + 1}/{total}
         </span>
-        <small>라운드</small>
+        <small>문제</small>
       </div>
-      <div className={`battle-player bot${turn === "bot" ? " active" : ""}`}>
-        <span className="battle-player-name">🤖 {BOT_NAME}</span>
-        <span className="battle-player-score">{bot.toLocaleString()}</span>
+      <div className="battle-player rank">
+        <span className="battle-player-name">지금 순위</span>
+        <span className="battle-player-score">
+          {rank + 1}
+          <small>/{players}위</small>
+        </span>
       </div>
     </div>
   );
 }
 
-// 문법 배틀 한 판: 나 → AI 봇 → 나 → … (라운드마다 한 문제씩)
-// onFinish({ score, correct, total, botScore, botCorrect })
-export default function BattlePlay({ game, level, nickname, myItems, botItems, onFinish }) {
-  const rounds = myItems.length;
+// 문법 배틀 한 판: 무작위로 뽑힌 문제를 차례로 풀고, 문제마다 리더보드에서 올라간 만큼 보여 줌
+// others: 다른 친구들의 최고 기록 (점수 높은 순, 내 기록 제외)
+// onFinish({ score, correct, total })
+export default function BattlePlay({ game, level, nickname, items, others, onFinish }) {
   const mult = levelMultiplier(level);
-  const [turn, setTurn] = useState(0); // 짝수: 나, 홀수: 봇
+  const [index, setIndex] = useState(0);
   const [current, setCurrent] = useState(null);
   const [my, setMy] = useState({ score: 0, correct: 0, streak: 0 });
-  const [bot, setBot] = useState({ score: 0, correct: 0, streak: 0 });
-  const isMe = turn % 2 === 0;
-  const round = Math.floor(turn / 2);
-  const item = isMe ? myItems[round] : botItems[round];
-  const last = turn === rounds * 2 - 1;
+  const [prevScore, setPrevScore] = useState(0);
+  const item = items[index];
+  const last = index === items.length - 1;
 
   function answer(picked, remaining) {
     const correct = isCorrect(item, picked);
-    const who = isMe ? my : bot;
-    const streak = correct ? who.streak + 1 : 0;
+    const streak = correct ? my.streak + 1 : 0;
     const points = Math.round(roundPoints({ accuracy: correct ? 1 : 0, remaining, limit: game.answerSeconds, streak }) * mult);
-    const next = { score: who.score + points, correct: who.correct + (correct ? 1 : 0), streak };
-    (isMe ? setMy : setBot)(next);
+    setPrevScore(my.score);
+    setMy({ score: my.score + points, correct: my.correct + (correct ? 1 : 0), streak });
     setCurrent({ picked, correct, points });
   }
 
   function goNext() {
     if (last) {
-      onFinish({ score: my.score, correct: my.correct, total: rounds, botScore: bot.score, botCorrect: bot.correct });
+      onFinish({ score: my.score, correct: my.correct, total: items.length });
       return;
     }
     setCurrent(null);
-    setTurn((t) => t + 1);
+    setIndex((i) => i + 1);
   }
 
   return (
     <div className="game-play">
       <Scoreboard
         nickname={nickname}
-        my={my.score}
-        bot={bot.score}
-        turn={isMe ? "me" : "bot"}
-        round={round + 1}
-        rounds={rounds}
-        myStreak={my.streak}
+        score={my.score}
+        index={index}
+        total={items.length}
+        streak={my.streak}
+        rank={runningRank(others, my.score)}
+        players={others.length + 1}
       />
-      <div className={`battle-turn-banner ${isMe ? "me" : "bot"}`} key={`banner-${turn}`}>
-        {isMe ? `${nickname} 차례!` : "🤖 AI 봇 차례"}
-      </div>
-      {isMe ? (
-        <MyTurn key={`turn-${turn}`} item={item} limit={game.answerSeconds} onAnswer={answer} picked={current ? current.picked : undefined} />
-      ) : (
-        <BotTurn key={`turn-${turn}`} item={item} level={level} limit={game.answerSeconds} onAnswer={answer} picked={current ? current.picked : undefined} />
-      )}
+      <QuizTurn key={`q-${index}`} item={item} limit={game.answerSeconds} onAnswer={answer} picked={current ? current.picked : undefined} />
       {current && (
-        <Feedback
-          item={item}
-          result={current}
-          who={isMe ? "me" : "bot"}
-          onNext={goNext}
-          nextLabel={last ? "결과 보기" : isMe ? "AI 봇 차례 →" : "내 차례 →"}
-        />
+        <Feedback key={`f-${index}`} item={item} result={current} onNext={goNext} nextLabel={last ? "결과 보기" : "다음 문제 →"}>
+          <MiniBoard others={others} nickname={nickname} fromScore={prevScore} toScore={my.score} />
+        </Feedback>
       )}
     </div>
   );

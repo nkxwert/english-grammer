@@ -23,10 +23,10 @@ Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니�
   - 문제 id는 저장 시 유지됨(예전 gp0 형식 + 새 UUID 혼재). 제출 기록과 연결되므로 바꾸지 말 것.
 - `submissions`: lessonId, studentName, studentNumber, questionType, grammarPointId(요약문/찾아쓰기는 "질문id:빈칸id"), questionLabel(제출 시점 문제 문구), studentAnswer, aiFeedback{score,isCorrect,explanation,suggestion}, submittedAt
 - `settings/ai`: provider, enableThinking, gradingMode(strict|lenient), maxGradeChars(기본 1500), maxGenerateChars(기본 15000)
-- `settings/site`: termLabel(홈 제목 학기 이름, 기본 "2학기")
+- `settings/site`: termLabel(홈 제목 학기 이름, 기본 "2학기"), gamesMode("battle" 기본: 학생은 문법 배틀만·게임 버튼이 바로 문법 배틀로 | "all": 모든 게임 목록)
 - 기기 설정(localStorage `site:prefs`): notesEnabled, notesPenMode, exam(맨 위 시험 스위치)
 - `usageDaily/{YYYY-MM-DD}`(한국 날짜): visits, lessonOpens{수업id: 횟수}, passageOpens{지문id: 횟수} — 사용 현황 그래프용, 숫자만(lib/usage.js)
-- `games`(게임 beta, 수업과 별개): title, `type`("speed"|"grammar"|"battle"), exam, `level`("easy"|"mid"|"hard", battle은 안 씀), showSeconds, answerSeconds, hidden, order, createdAt, `items[]` — speed: {id, korean, answer, alternatives[]} / grammar: {id, sentence, korean, highlight, answer, wrongs[3], explanation} / battle(문법 배틀, AI 봇과 턴제): {id, kind("card"|"error"|"blank"), level, sentence, korean, explanation, + card: highlight, answer, wrongs[3] / error: sentence에 [[밑줄]], wrongIndex, fix / blank: sentence에 ___, answers[], hint}. 점수 계산은 lib/gameScoring.js(화면에서, AI 없음), battle은 레벨 배율(하1·중1.3·상1.6) 곱함
+- `games`(게임 beta, 수업과 별개): title, `type`("speed"|"grammar"|"battle"), exam, `level`("easy"|"mid"|"hard", battle은 안 씀), showSeconds, answerSeconds, hidden, order, createdAt, `items[]` — speed: {id, korean, answer, alternatives[]} / grammar: {id, sentence, korean, highlight, answer, wrongs[3], explanation} / battle(문법 배틀, 혼자·문제마다 랭킹 순위 표시, `roundCount` 한 판 문제 수 3~30 기본 10, 레벨 문제 중 무작위): {id, kind("card"|"error"|"blank"), level, sentence, korean, explanation, + card: highlight, answer, wrongs[3] / error: sentence에 [[밑줄]], wrongIndex, fix / blank: sentence에 ___, answers[], hint}. 점수 계산은 lib/gameScoring.js(화면에서, AI 없음), battle은 레벨 배율(하1·중1.3·상1.6) 곱함
 - `gameScores`: gameId, nickname, playerId(기기별 번호, localStorage `game:player`), level(battle만), score, correct, total, createdAt — 랭킹은 기기별 최고 점수(bestPerStudent). 예전 기록은 name, numberMasked
 - `passages`: 지문 즐겨찾기 title, content, `exam`(수업과 같은 규칙, 없으면 중간고사), order, createdAt
 - 규칙: "인증"은 관리자 이메일(isAdmin, lib/adminAuth.js ADMIN_EMAILS와 같게)만. lessons 읽기 공개/쓰기 관리자, submissions 생성 공개(항목·길이 검사)/나머지 관리자, settings 읽기 공개/쓰기 관리자, passages 읽기 공개/쓰기 관리자, games 읽기 공개/쓰기 관리자, gameScores 읽기·생성 공개(항목·범위 검사, 점수 ≤ 문제 수×2100)/수정·삭제 관리자, usageDaily 생성·수정 공개(필드 3개만)/읽기 관리자.
@@ -45,7 +45,7 @@ Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니�
 - 요약문 빈칸 표시는 대문자 한 글자 `(A)`만 인정 (`a(n)` 오인 방지). 같은 표시 중복 시 두 번째는 글자로 처리.
 - Firestore는 `undefined` 값을 거부 → 저장 전 `JSON.parse(JSON.stringify(data))`.
 - 복합 인덱스 피하려고 정렬은 대부분 클라이언트에서.
-- README.md에 버전별 변경 내역(v7~v33) 정리되어 있음.
+- README.md에 버전별 변경 내역(v7~v34) 정리되어 있음.
 
 ## 남은 아이디어 (요청 시)
 - 제출 기록이 수천 건 넘으면 제출 현황을 "최근 30일만 불러오기"로 바꾸기 (Firestore 무료 읽기 한도 대비).

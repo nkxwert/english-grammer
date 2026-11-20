@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { adminFetch } from "@/lib/adminFetch";
 import { EXAM_TERMS, ExamContext } from "@/lib/examTerm";
-import { GAME_DEFAULTS, GAME_LEVELS, GAME_TYPES, QUIZ_KINDS, BATTLE_ROUNDS, maxItems, quizPlayable, levelLabel, quizKindLabel } from "@/lib/gameScoring";
+import { GAME_DEFAULTS, GAME_LEVELS, GAME_TYPES, QUIZ_KINDS, BATTLE_ROUNDS, BATTLE_ROUNDS_MIN, BATTLE_ROUNDS_MAX, maxItems, quizPlayable, levelLabel, quizKindLabel } from "@/lib/gameScoring";
 import BattleItemEditor, { emptyQuizItem } from "@/components/BattleItemEditor";
 import { GenerateSkeleton } from "@/components/Skeleton";
 import PassagePicker from "@/components/PassagePicker";
@@ -28,11 +28,12 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
   const [showSeconds, setShowSeconds] = useState(initial.showSeconds ?? GAME_DEFAULTS.speed.showSeconds);
   const [answerSeconds, setAnswerSeconds] = useState(initial.answerSeconds ?? GAME_DEFAULTS[initial.type || "speed"].answerSeconds);
   const [items, setItems] = useState(initial.items || []);
+  const [roundCount, setRoundCount] = useState(initial.roundCount ?? BATTLE_ROUNDS);
   const [hidden, setHidden] = useState(initial.hidden === true);
   const typeLocked = (initial.items || []).length > 0 && !!initial.id; // 저장된 게임은 종류를 못 바꿈 (문제 모양이 달라서)
 
   // AI 생성
-  const [count, setCount] = useState(initial.type === "battle" ? 16 : 10);
+  const [count, setCount] = useState(initial.type === "battle" ? 20 : 10);
   const [topic, setTopic] = useState("");
   const [passage, setPassage] = useState("");
   const [instruction, setInstruction] = useState("");
@@ -56,7 +57,7 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
     setType(t);
     setItems([]);
     setAnswerSeconds(GAME_DEFAULTS[t].answerSeconds);
-    setCount(t === "battle" ? 16 : 10);
+    setCount(t === "battle" ? 20 : 10);
     if (t === "speed") setShowSeconds(GAME_DEFAULTS.speed.showSeconds);
   }
 
@@ -205,6 +206,7 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
       level,
       showSeconds: type === "speed" ? Math.max(1, Math.min(60, Number(showSeconds) || 4)) : 0,
       answerSeconds: Math.max(5, Math.min(120, Number(answerSeconds) || 20)),
+      ...(isBattle ? { roundCount: Math.max(BATTLE_ROUNDS_MIN, Math.min(BATTLE_ROUNDS_MAX, Math.round(Number(roundCount)) || BATTLE_ROUNDS)) } : {}),
       items: cleaned,
       hidden,
     });
@@ -264,6 +266,12 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
                 <input type="number" min={1} max={60} value={showSeconds} onChange={(e) => setShowSeconds(e.target.value)} />
               </div>
             )}
+            {isBattle && (
+              <div className="field">
+                <label>한 판 문제 수 ({BATTLE_ROUNDS_MIN}~{BATTLE_ROUNDS_MAX})</label>
+                <input type="number" min={BATTLE_ROUNDS_MIN} max={BATTLE_ROUNDS_MAX} value={roundCount} onChange={(e) => setRoundCount(e.target.value)} />
+              </div>
+            )}
             <div className="field">
               <label>문제당 제한 시간 (초)</label>
               <input type="number" min={5} max={120} value={answerSeconds} onChange={(e) => setAnswerSeconds(e.target.value)} />
@@ -280,7 +288,7 @@ export default function GameEditor({ initial, onSave, saving, saveError, saveLab
           {isBattle ? (
             <>
               <p className="muted" style={{ marginBottom: 12 }}>
-                학생이 시작할 때 고르는 레벨(하/중/상)마다 문제가 따로 있어야 해요. 한 판에 학생 {BATTLE_ROUNDS}문제 + AI 봇 {BATTLE_ROUNDS}문제를 쓰니 레벨마다 {BATTLE_ROUNDS * 2}개 이상이면 좋아요. (모자라면 라운드 수가 줄어요)
+                학생이 시작할 때 고르는 레벨(하/중/상)마다 문제가 따로 있어야 해요. 매 판 고른 레벨에서 무작위로 {Number(roundCount) || BATTLE_ROUNDS}문제를 뽑으니, 여러 번 해도 새로우려면 레벨마다 그 두세 배쯤 있으면 좋아요. (모자라면 있는 만큼만 나와요)
               </p>
               <div className="field">
                 <label>만들 레벨</label>
