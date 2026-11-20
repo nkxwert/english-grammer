@@ -22,7 +22,8 @@ function Highlighted({ sentence, highlight }) {
 
 // 문제 화면 (내 차례·봇 차례 공용). picked가 undefined면 아직 안 고름
 // onPick이 없으면 누를 수 없음 (봇 차례 구경)
-function QuizBoard({ item, picked, onPick, cards }) {
+// hideAnswer: 같이 하기에서 모두 낼 때까지 정답을 숨김 (내가 고른 것만 표시)
+function QuizBoard({ item, picked, onPick, cards, hideAnswer = false }) {
   const done = picked !== undefined;
   const [text, setText] = useState("");
   const inputRef = useRef(null);
@@ -38,7 +39,17 @@ function QuizBoard({ item, picked, onPick, cards }) {
           <p className="game-sentence battle-marked">
             {splitMarked(item.sentence).map((p, i) => {
               if (p.mark < 0) return <span key={i}>{p.text}</span>;
-              const state = !done ? "" : p.mark === item.wrongIndex ? " right" : p.mark === picked ? " picked-wrong" : "";
+              const state = !done
+                ? ""
+                : hideAnswer
+                ? p.mark === picked
+                  ? " chosen"
+                  : ""
+                : p.mark === item.wrongIndex
+                ? " right"
+                : p.mark === picked
+                ? " picked-wrong"
+                : "";
               return (
                 <button
                   key={i}
@@ -66,7 +77,7 @@ function QuizBoard({ item, picked, onPick, cards }) {
         <div className="game-prompt">
           <p className="game-sentence">
             {before}
-            <span className={`battle-blank${done ? (picked !== null && blankCorrect(picked, item.answers) ? " right" : " wrong") : ""}`}>
+            <span className={`battle-blank${done && !hideAnswer ? (picked !== null && blankCorrect(picked, item.answers) ? " right" : " wrong") : ""}`}>
               {done ? picked || "?" : onPick ? text || " " : " "}
             </span>
             {after}
@@ -112,7 +123,17 @@ function QuizBoard({ item, picked, onPick, cards }) {
       <p className="muted game-card-q">이 문장에 쓰인 문법은?</p>
       <div className="game-cards">
         {cards.map((c, i) => {
-          const state = !done ? "" : c === item.answer ? " right" : c === picked ? " picked-wrong" : " dim";
+          const state = !done
+            ? ""
+            : hideAnswer
+            ? c === picked
+              ? " chosen"
+              : " dim"
+            : c === item.answer
+            ? " right"
+            : c === picked
+            ? " picked-wrong"
+            : " dim";
           return (
             <button key={c + i} type="button" className={`game-card c${i}${state}`} disabled={done || !onPick} onClick={() => onPick(c)}>
               <span className="game-card-mark" aria-hidden="true">
@@ -127,7 +148,7 @@ function QuizBoard({ item, picked, onPick, cards }) {
   );
 }
 
-function isCorrect(item, picked) {
+export function isCorrect(item, picked) {
   if (picked === null || picked === undefined) return false;
   if (item.kind === "error") return picked === item.wrongIndex;
   if (item.kind === "blank") return blankCorrect(picked, item.answers);
@@ -144,13 +165,13 @@ function correctText(item) {
 }
 
 // 스피드 영작 채점: 정답·다른 정답 중 가장 비슷한 것과 단어 단위 비교
-function gradeSpeed(item, typed) {
+export function gradeSpeed(item, typed) {
   const m = bestMatch(typed || "", [item.answer, ...item.alternatives]);
   const correct = m.similarity >= CORRECT_SIMILARITY && m.diff.every((d) => d.kind === "ok" || d.kind === "typo");
   return { correct, similarity: m.similarity, diff: m.diff, matched: m.answer };
 }
 
-function Feedback({ item, result, onNext, nextLabel, children }) {
+export function Feedback({ item, result, onNext, nextLabel, nextDisabled = false, children }) {
   const btnRef = useRef(null);
   useEffect(() => {
     btnRef.current?.focus();
@@ -182,7 +203,7 @@ function Feedback({ item, result, onNext, nextLabel, children }) {
       {!isSpeed && item.korean && <p className="muted" style={{ marginTop: 4 }}>{item.korean}</p>}
       {item.explanation && <p style={{ marginTop: 4 }}>{item.explanation}</p>}
       {children}
-      <button ref={btnRef} type="button" className="btn btn-accent game-next" onClick={onNext}>
+      <button ref={btnRef} type="button" className="btn btn-accent game-next" onClick={onNext} disabled={nextDisabled}>
         {nextLabel}
       </button>
     </div>
@@ -190,7 +211,7 @@ function Feedback({ item, result, onNext, nextLabel, children }) {
 }
 
 // 한 문제
-function QuizTurn({ item, limit, onAnswer, picked }) {
+export function QuizTurn({ item, limit, onAnswer, picked, hideAnswer = false }) {
   const [cards] = useState(() => (item.kind === "card" ? shuffle([item.answer, ...item.wrongs.filter((w) => w.trim())]) : []));
   const done = picked !== undefined;
   const left = useCountdown(!done, limit, item.id);
@@ -202,7 +223,7 @@ function QuizTurn({ item, limit, onAnswer, picked }) {
   return (
     <div className="game-round">
       <TimeBar left={done ? 0 : left} total={limit} />
-      <QuizBoard item={item} picked={picked} cards={cards} onPick={(v) => onAnswer(v, leftRef.current)} />
+      <QuizBoard item={item} picked={picked} cards={cards} hideAnswer={hideAnswer} onPick={(v) => onAnswer(v, leftRef.current)} />
       {!done && <p className="muted game-time-left">{Math.ceil(left)}초 남음</p>}
     </div>
   );

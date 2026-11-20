@@ -112,6 +112,38 @@ function AdminRanking({ gameId }) {
   );
 }
 
+// 같이 하기 방이 멈췄을 때: 방과 참가자 기록을 지워 처음(대기실)으로
+function RoomReset({ gameId }) {
+  const [state, setState] = useState("");
+  async function reset() {
+    if (!window.confirm("같이 하기 방을 초기화할까요? 지금 같이 하고 있는 학생들은 대기실로 돌아가요.")) return;
+    setState("busy");
+    try {
+      const snap = await getDocs(collection(db, "rooms", gameId, "players"));
+      await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+      await deleteDoc(doc(db, "rooms", gameId));
+      setState("done");
+    } catch (err) {
+      setState("초기화하지 못했습니다: " + err.message);
+    }
+  }
+  return (
+    <div className="card" style={{ marginBottom: 24 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <div>
+          <h3 style={{ margin: 0 }}>같이 하기 방</h3>
+          <p className="muted" style={{ margin: "4px 0 0" }}>방이 멈춘 것 같으면 초기화하세요. 같이 하기 점수는 랭킹에 저장되지 않아요.</p>
+        </div>
+        <button type="button" className="btn btn-outline" onClick={reset} disabled={state === "busy"}>
+          {state === "busy" ? "초기화 중..." : "방 초기화"}
+        </button>
+      </div>
+      {state === "done" && <p className="muted" style={{ marginTop: 8 }}>초기화했어요.</p>}
+      {state && state !== "busy" && state !== "done" && <p className="error-text">{state}</p>}
+    </div>
+  );
+}
+
 export default function AdminGameEdit() {
   const { id } = useParams();
   const isNew = id === "new";
@@ -211,6 +243,7 @@ export default function AdminGameEdit() {
                   </div>
                 )}
                 <AdminRanking gameId={id} />
+                <RoomReset gameId={id} />
               </>
             )}
             <GameEditor

@@ -29,6 +29,7 @@ import {
 } from "@/lib/gameScoring";
 import GamePlay, { Countdown } from "@/components/GamePlay";
 import BattlePlay from "@/components/BattlePlay";
+import MultiPlay from "@/components/MultiPlay";
 import LoadingDots from "@/components/LoadingDots";
 import { loadSiteSettings } from "@/lib/siteSettings";
 import LiveLeaderboard, { Confetti, Podium, useCountUp } from "@/components/LiveLeaderboard";
@@ -156,7 +157,8 @@ export default function GamePage() {
   const { id } = useParams();
   const [game, setGame] = useState(undefined);
   const [loadError, setLoadError] = useState("");
-  const [phase, setPhase] = useState("intro"); // intro → (level) → countdown → play → result
+  const [phase, setPhase] = useState("intro"); // intro → (level) → countdown → play → result / 같이 하기: intro → level → multi
+  const [mode, setMode] = useState("solo"); // solo(혼자 하기) | multi(같이 하기)
   const [player, setPlayer] = useState({ nickname: "", playerId: "" });
   // 랭킹에서 "나" = 이 기기 + 지금 닉네임 (닉네임을 바꾸면 다른 사람으로 셈)
   const meTag = playerTag(player.playerId, cleanNickname(player.nickname));
@@ -224,8 +226,9 @@ export default function GamePage() {
     setPhase("countdown");
   }
 
-  function submitNickname(e) {
-    e.preventDefault();
+  function submitNickname(e, how = "solo") {
+    e?.preventDefault();
+    setMode(how);
     const nickname = cleanNickname(player.nickname);
     if (nickname.length < 2) return setFormError("닉네임을 2글자 이상 써 주세요.");
     setFormError("");
@@ -363,9 +366,22 @@ export default function GamePage() {
             <p className="muted" style={{ marginBottom: 12 }}>
               랭킹에는 닉네임만 보여요. 실명은 쓰지 않아도 돼요. 친구가 불쾌할 수 있는 닉네임은 선생님이 지울 수 있어요.
             </p>
-            <button type="submit" className="btn btn-accent game-start">
-              {isBattle ? "다음 — 레벨 고르기" : "게임 시작"}
-            </button>
+            {isBattle ? (
+              <div className="multi-mode">
+                <button type="submit" className="btn btn-accent game-start">
+                  🙋 혼자 하기
+                  <small>랭킹에 올라가요</small>
+                </button>
+                <button type="button" className="btn game-start" onClick={() => submitNickname(null, "multi")}>
+                  👥 같이 하기
+                  <small>친구들과 동시에 · 방 안에서만 순위</small>
+                </button>
+              </div>
+            ) : (
+              <button type="submit" className="btn btn-accent game-start">
+                게임 시작
+              </button>
+            )}
           </form>
           <section className="section" style={{ marginTop: 28 }}>
             <h2 className="game-type-title">
@@ -380,7 +396,23 @@ export default function GamePage() {
         </>
       )}
 
-      {phase === "level" && <LevelPicker counts={counts} picked={battle?.level} onPick={(lv) => begin(lv)} onBack={() => setPhase("intro")} />}
+      {phase === "level" && (
+        <LevelPicker
+          counts={counts}
+          picked={battle?.level}
+          onPick={(lv) => {
+            if (mode === "multi") {
+              setBattle({ level: lv, items: [] });
+              setPhase("multi");
+            } else begin(lv);
+          }}
+          onBack={() => setPhase("intro")}
+        />
+      )}
+
+      {phase === "multi" && battle && (
+        <MultiPlay game={game} level={battle.level} nickname={cleanNickname(player.nickname)} playerId={player.playerId} onExit={() => setPhase("intro")} />
+      )}
 
       {phase === "countdown" && (
         <>
