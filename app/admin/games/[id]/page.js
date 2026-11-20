@@ -13,7 +13,7 @@ import { loadSitePrefs } from "@/lib/sitePrefs";
 import { DEFAULT_NEW_EXAM } from "@/lib/examTerm";
 import { useExamColor } from "@/lib/useExam";
 import { reportError } from "@/lib/reportError";
-import { GAME_DEFAULTS, bestPerStudent, normalizeGame } from "@/lib/gameScoring";
+import { GAME_DEFAULTS, bestPerStudent, displayName, levelLabel, normalizeGame } from "@/lib/gameScoring";
 import AdminTopbar from "@/components/AdminTopbar";
 import GameEditor from "@/components/GameEditor";
 import LoadingDots from "@/components/LoadingDots";
@@ -59,8 +59,8 @@ function AdminRanking({ gameId }) {
   }
 
   async function removeStudent(row) {
-    if (!window.confirm(`${row.name} 학생의 기록을 모두 지울까요?`)) return;
-    const mine = scores.filter((s) => s.name === row.name && s.numberMasked === row.numberMasked);
+    if (!window.confirm(`"${displayName(row)}"의 기록을 모두 지울까요?`)) return;
+    const mine = scores.filter((s) => (row.playerId ? s.playerId === row.playerId : !s.playerId && s.name === row.name && s.numberMasked === row.numberMasked));
     try {
       await Promise.all(mine.map((s) => deleteDoc(doc(db, "gameScores", s.id))));
       setScores((prev) => prev.filter((s) => !mine.includes(s)));
@@ -93,8 +93,9 @@ function AdminRanking({ gameId }) {
               <li key={r.id} className="game-rank-row">
                 <span className="game-rank-no">{i + 1}</span>
                 <span className="game-rank-name">
-                  {r.name} <span className="muted">{r.numberMasked}</span>
+                  {displayName(r)} {r.numberMasked && <span className="muted">{r.numberMasked}</span>}
                 </span>
+                {r.level && <span className={`battle-level-tag lv-${r.level}`}>{levelLabel(r.level)}</span>}
                 <span className="game-rank-meta">
                   {r.correct}/{r.total}
                 </span>

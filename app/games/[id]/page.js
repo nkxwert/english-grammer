@@ -9,25 +9,44 @@ import { readWithRecovery } from "@/lib/firestoreRead";
 import { withTimeout } from "@/lib/withTimeout";
 import { useExamColor } from "@/lib/useExam";
 import { trackUsage } from "@/lib/usage";
-import { bestPerStudent, gameTypeLabel, levelLabel, maskNumber, normalizeGame, playableItems } from "@/lib/gameScoring";
+import {
+  BATTLE_ROUNDS,
+  GAME_LEVELS,
+  NICKNAME_MAX,
+  battleLevelCounts,
+  bestPerStudent,
+  cleanNickname,
+  displayName,
+  gameTypeLabel,
+  isMine,
+  levelAdvice,
+  levelLabel,
+  newPlayerId,
+  normalizeGame,
+  playableItems,
+  shuffle,
+} from "@/lib/gameScoring";
 import GamePlay, { Countdown } from "@/components/GamePlay";
+import BattlePlay from "@/components/BattlePlay";
 import LoadingDots from "@/components/LoadingDots";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
 
 const PLAYER_KEY = "game:player";
 
+// 이 기기의 닉네임과 플레이어 번호 (실명·학번은 저장하지 않음)
 function loadPlayer() {
+  let p = {};
   try {
-    const p = JSON.parse(localStorage.getItem(PLAYER_KEY)) || {};
-    return { name: String(p.name || ""), number: String(p.number || "") };
-  } catch {
-    return { name: "", number: "" };
-  }
+    p = JSON.parse(localStorage.getItem(PLAYER_KEY)) || {};
+  } catch {}
+  const player = { nickname: cleanNickname(p.nickname), playerId: typeof p.playerId === "string" && p.playerId ? p.playerId.slice(0, 40) : newPlayerId() };
+  savePlayer(player);
+  return player;
 }
 
 function savePlayer(p) {
   try {
-    localStorage.setItem(PLAYER_KEY, JSON.stringify(p));
+    localStorage.setItem(PLAYER_KEY, JSON.stringify({ nickname: p.nickname, playerId: p.playerId }));
   } catch {}
 }
 
@@ -36,17 +55,18 @@ async function loadRanking(gameId) {
   return bestPerStudent(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
 }
 
-function Ranking({ ranked, me, limit = 10 }) {
+function Ranking({ ranked, playerId, showLevel, limit = 10 }) {
   if (!ranked) return <LoadingDots />;
   if (!ranked.length) return <p className="home-empty">아직 기록이 없어요. 첫 번째 주인공이 되어 보세요!</p>;
-  const myIndex = me ? ranked.findIndex((r) => r.name === me.name && r.numberMasked === me.numberMasked) : -1;
-  const top = ranked.slice(0, limit);
+  const myIndex = ranked.findIndex((r) => isMine(r, playerId));
   const row = (r, i) => (
     <li key={r.id} className={`game-rank-row${i === myIndex ? " me" : ""}${i < 3 ? ` top${i + 1}` : ""}`}>
       <span className="game-rank-no">{i < 3 ? ["🥇", "🥈", "🥉"][i] : i + 1}</span>
       <span className="game-rank-name">
-        {r.name} <span className="muted">{r.numberMasked}</span>
+        {displayName(r)}
+        {i === myIndex && <span className="muted"> (나)</span>}
       </span>
+      {showLevel && r.level && <span className={`battle-level-tag lv-${r.level}`}>{levelLabel(r.level)}</span>}
       <span className="game-rank-meta">
         {r.correct}/{r.total}
       </span>
@@ -55,10 +75,12 @@ function Ranking({ ranked, me, limit = 10 }) {
   );
   return (
     <ol className="game-rank-list">
-      {top.map(row)}
+      {ranked.slice(0, limit).map(row)}
       {myIndex >= limit && (
         <>
-          <li className="game-rank-gap" aria-hidden="true">⋯</li>
+          <li className="game-rank-gap" aria-hidden="true">
+            ⋯
+          </li>
           {row(ranked[myIndex], myIndex)}
         </>
       )}
@@ -66,14 +88,61 @@ function Ranking({ ranked, me, limit = 10 }) {
   );
 }
 
+// 문법 배틀: 시작 전 "나는 어느 정도일까?" (메타인지)
+function LevelPicker({ counts, picked, onPick, onBack }) {
+  return (
+    <div className="fade-in">
+      <header className="hero">
+        <div className="hero-eyebrow">시작 전에 스스로 생각해 봐요</div>
+        <h1 className="hero-title">나는 어느 정도일까?</h1>
+        <p className="muted">
+          지금 내 문법 실력에 맞는 레벨을 골라 보세요. 어려운 레벨일수록 점수 배율이 커요. 끝나면 고른 레벨이 나에게 맞았는지 알려 줄게요.
+        </p>
+      </header>
+      <div className="battle-levels">
+        {GAME_LEVELS.map((l) => {
+          const n = counts[l.key];
+          return (
+            <button
+              key={l.key}
+              type="button"
+              className={`battle-level lv-${l.key}${picked === l.key ? " picked" : ""}`}
+              disabled={n < 2}
+              onClick={() => onPick(l.key)}
+            >
+              <span className="battle-level-head">
+                <span className="battle-level-label">{l.label}</span>
+                <span className="battle-level-mult">점수 ×{l.multiplier}</span>
+              </span>
+              <span className="battle-level-self">{l.self}</span>
+              <span className="battle-level-desc">{n < 2 ? "아직 문제가 없어요" : l.selfDesc}</span>
+            </button>
+          );
+        })}
+      </div>
+      <button type="button" className="btn btn-outline" style={{ marginTop: 16 }} onClick={onBack}>
+        ← 닉네임 다시 쓰기
+      </button>
+    </div>
+  );
+}
+
+// 레벨 문제를 섞어 내 문제·봇 문제로 나눔 (문제가 모자라면 라운드 수를 줄임, 같은 문제는 안 나옴)
+function dealBattle(game, level) {
+  const pool = shuffle(playableItems(game).filter((it) => it.level === level));
+  const rounds = Math.max(1, Math.min(BATTLE_ROUNDS, Math.floor(pool.length / 2)));
+  return { mine: pool.slice(0, rounds), bot: pool.slice(rounds, rounds * 2) };
+}
+
 export default function GamePage() {
   const { id } = useParams();
   const [game, setGame] = useState(undefined);
   const [loadError, setLoadError] = useState("");
-  const [phase, setPhase] = useState("intro"); // intro → countdown → play → result
-  const [player, setPlayer] = useState({ name: "", number: "" });
+  const [phase, setPhase] = useState("intro"); // intro → (level) → countdown → play → result
+  const [player, setPlayer] = useState({ nickname: "", playerId: "" });
   const [formError, setFormError] = useState("");
   const [items, setItems] = useState([]);
+  const [battle, setBattle] = useState(null); // { level, mine, bot }
   const [result, setResult] = useState(null);
   const [saveState, setSaveState] = useState(""); // saving | saved | error
   const [ranked, setRanked] = useState(null);
@@ -118,20 +187,29 @@ export default function GamePage() {
     }
   }
 
-  function start(e) {
-    e.preventDefault();
-    const name = player.name.trim();
-    const number = player.number.trim();
-    if (!name) return setFormError("이름을 입력해 주세요.");
-    if (!/^\d{1,10}$/.test(number)) return setFormError("학번은 숫자로 입력해 주세요.");
-    setFormError("");
-    savePlayer({ name, number });
-    setPlayer({ name, number });
-    setItems(playableItems(game)); // 문제 순서는 선생님이 정한 대로 (모두 같은 조건으로 경쟁)
+  function begin(level) {
     setResult(null);
     setSaveState("");
     setRound((r) => r + 1);
+    if (game.type === "battle") {
+      const lv = level || battle?.level || "mid";
+      setBattle({ level: lv, ...dealBattle(game, lv) });
+    } else {
+      setItems(playableItems(game)); // 문제 순서는 선생님이 정한 대로 (모두 같은 조건으로 경쟁)
+    }
     setPhase("countdown");
+  }
+
+  function submitNickname(e) {
+    e.preventDefault();
+    const nickname = cleanNickname(player.nickname);
+    if (nickname.length < 2) return setFormError("닉네임을 2글자 이상 써 주세요.");
+    setFormError("");
+    const p = { ...player, nickname };
+    savePlayer(p);
+    setPlayer(p);
+    if (game.type === "battle") setPhase("level");
+    else begin();
   }
 
   async function finish(r) {
@@ -141,12 +219,13 @@ export default function GamePage() {
     setSaveState("saving");
     const entry = {
       gameId: game.id,
-      name: player.name.trim().slice(0, 20),
-      numberMasked: maskNumber(player.number),
+      nickname: cleanNickname(player.nickname),
+      playerId: player.playerId,
       score: Math.max(0, Math.min(100000, Math.round(r.score))),
       correct: r.correct,
       total: r.total,
       createdAt: serverTimestamp(),
+      ...(game.type === "battle" ? { level: battle.level } : {}),
     };
     try {
       await withTimeout(addDoc(collection(db, "gameScores"), entry), 15000);
@@ -174,8 +253,11 @@ export default function GamePage() {
     );
   }
 
-  const me = { name: player.name.trim(), numberMasked: maskNumber(player.number) };
-  const myRank = ranked ? ranked.findIndex((x) => x.name === me.name && x.numberMasked === me.numberMasked) : -1;
+  const isBattle = game.type === "battle";
+  const counts = isBattle ? battleLevelCounts(game) : null;
+  const myRank = ranked ? ranked.findIndex((x) => isMine(x, player.playerId)) : -1;
+  const advice = result && isBattle ? levelAdvice(battle.level, result.correct, result.total) : null;
+  const canPlay = (lv) => counts && counts[lv] >= 2;
 
   return (
     <div className="page game-page fade-in">
@@ -203,71 +285,118 @@ export default function GamePage() {
         <>
           <header className="hero">
             <div className="hero-eyebrow">
-              {gameTypeLabel(game.type)} · 난이도 {levelLabel(game.level)} · 문제 {playableItems(game).length}개
+              {gameTypeLabel(game.type)}
+              {!isBattle && <> · 난이도 {levelLabel(game.level)} · 문제 {playableItems(game).length}개</>}
             </div>
             <h1 className="hero-title">{game.title}</h1>
             <p className="muted">
-              {game.type === "speed"
+              {isBattle
+                ? `AI 봇과 번갈아 가며 문법 퀴즈(문법 카드 · 틀린 곳 고르기 · 빈칸 채우기)를 풀어요. 한 사람당 ${BATTLE_ROUNDS}문제, 문제당 ${game.answerSeconds}초. 빨리 맞힐수록, 어려운 레벨일수록 점수가 커요.`
+                : game.type === "speed"
                 ? `한국어 문장이 ${game.showSeconds}초 동안 보였다가 사라져요. 기억해서 영어로 쓰세요. 정답과 비슷할수록, 빠를수록 점수가 커요. (문제당 ${game.answerSeconds}초)`
-                : `영어 문장에 쓰인 문법을 카드 4장 중에서 고르세요. 빨리 맞힐수록 점수가 커요. (문제당 ${game.answerSeconds}초)`}
-              {" "}연속으로 맞히면 보너스!
+                : `영어 문장에 쓰인 문법을 카드 4장 중에서 고르세요. 빨리 맞힐수록 점수가 커요. (문제당 ${game.answerSeconds}초)`}{" "}
+              연속으로 맞히면 보너스!
             </p>
           </header>
-          <form className="card game-intro" onSubmit={start}>
-            <div className="game-form-row">
-              <div className="field">
-                <label htmlFor="gp-name">이름</label>
-                <input id="gp-name" type="text" value={player.name} maxLength={20} onChange={(e) => setPlayer((p) => ({ ...p, name: e.target.value }))} />
-              </div>
-              <div className="field">
-                <label htmlFor="gp-num">학번</label>
-                <input
-                  id="gp-num"
-                  type="text"
-                  inputMode="numeric"
-                  value={player.number}
-                  maxLength={10}
-                  onChange={(e) => setPlayer((p) => ({ ...p, number: e.target.value }))}
-                />
-              </div>
+          <form className="card game-intro" onSubmit={submitNickname}>
+            <div className="field">
+              <label htmlFor="gp-nick">닉네임</label>
+              <input
+                id="gp-nick"
+                type="text"
+                value={player.nickname}
+                maxLength={NICKNAME_MAX}
+                placeholder="랭킹에 보일 이름 (2~12글자)"
+                autoComplete="off"
+                onChange={(e) => setPlayer((p) => ({ ...p, nickname: e.target.value }))}
+              />
             </div>
             {formError && <p className="error-text">{formError}</p>}
-            <p className="muted" style={{ marginBottom: 12 }}>랭킹에는 이름과 학번 앞자리만 보여요 (예: 103**).</p>
+            <p className="muted" style={{ marginBottom: 12 }}>
+              랭킹에는 닉네임만 보여요. 실명은 쓰지 않아도 돼요. 친구가 불쾌할 수 있는 닉네임은 선생님이 지울 수 있어요.
+            </p>
             <button type="submit" className="btn btn-accent game-start">
-              게임 시작
+              {isBattle ? "다음 — 레벨 고르기" : "게임 시작"}
             </button>
           </form>
           <section className="section" style={{ marginTop: 28 }}>
-            <h2 className="game-type-title">🏆 랭킹</h2>
+            <h2 className="game-type-title">🏆 랭킹{isBattle && <span className="muted game-type-desc">레벨 배율이 곱해진 점수</span>}</h2>
             {rankError && <p className="error-text">{rankError}</p>}
-            <Ranking ranked={ranked} me={me.name ? me : null} />
+            <Ranking ranked={ranked} playerId={player.playerId} showLevel={isBattle} />
           </section>
         </>
       )}
 
-      {phase === "countdown" && <Countdown onDone={() => setPhase("play")} />}
+      {phase === "level" && <LevelPicker counts={counts} picked={battle?.level} onPick={(lv) => begin(lv)} onBack={() => setPhase("intro")} />}
 
-      {phase === "play" && <GamePlay key={round} game={game} items={items} onFinish={finish} />}
+      {phase === "countdown" && (
+        <>
+          {isBattle && <p className="battle-vs">{player.nickname} <span>VS</span> 🤖 AI 봇 · {levelLabel(battle.level)} 레벨</p>}
+          <Countdown onDone={() => setPhase("play")} />
+        </>
+      )}
+
+      {phase === "play" &&
+        (isBattle ? (
+          <BattlePlay
+            key={round}
+            game={game}
+            level={battle.level}
+            nickname={player.nickname}
+            myItems={battle.mine}
+            botItems={battle.bot}
+            onFinish={finish}
+          />
+        ) : (
+          <GamePlay key={round} game={game} items={items} onFinish={finish} />
+        ))}
 
       {phase === "result" && result && (
         <div className="fade-in">
           <div className="card game-result pop-in">
             <p className="muted">{game.title}</p>
+            {isBattle && (
+              <p className={`battle-outcome ${result.score > result.botScore ? "win" : result.score < result.botScore ? "lose" : "draw"}`}>
+                {result.score > result.botScore ? "🎉 승리!" : result.score < result.botScore ? "아쉽게 패배" : "무승부"}
+              </p>
+            )}
             <p className="game-result-score">{result.score.toLocaleString()}점</p>
+            {isBattle && (
+              <p className="muted">
+                🤖 AI 봇 {result.botScore.toLocaleString()}점 · {levelLabel(battle.level)} 레벨 (×{GAME_LEVELS.find((l) => l.key === battle.level)?.multiplier})
+              </p>
+            )}
             <p>
               {result.total}문제 중 <strong>{result.correct}개</strong> 정답
               {myRank >= 0 && (
                 <>
-                  {" "}· 내 최고 기록 <strong>{myRank + 1}위</strong>
+                  {" "}
+                  · 내 최고 기록 <strong>{myRank + 1}위</strong>
                 </>
               )}
             </p>
             {saveState === "saving" && <p className="muted">점수 저장 중...</p>}
             {saveState === "error" && <p className="error-text">점수를 저장하지 못했어요. 인터넷 연결을 확인해 주세요.</p>}
+            {advice && (
+              <div className={`battle-advice ${advice.tone}`}>
+                <strong>내가 고른 레벨: {levelLabel(battle.level)}</strong>
+                <p>{advice.text}</p>
+              </div>
+            )}
             <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap", marginTop: 16 }}>
-              <button type="button" className="btn btn-accent" onClick={start}>
-                다시 도전
+              {advice && advice.suggest !== battle.level && canPlay(advice.suggest) && (
+                <button type="button" className="btn btn-accent" onClick={() => begin(advice.suggest)}>
+                  {levelLabel(advice.suggest)} 레벨 도전
+                </button>
+              )}
+              <button type="button" className={advice && advice.suggest !== battle.level ? "btn btn-outline" : "btn btn-accent"} onClick={() => begin()}>
+                {isBattle ? "같은 레벨 다시" : "다시 도전"}
               </button>
+              {isBattle && (
+                <button type="button" className="btn btn-outline" onClick={() => setPhase("level")}>
+                  레벨 다시 고르기
+                </button>
+              )}
               <Link href="/games" className="btn btn-outline">
                 다른 게임
               </Link>
@@ -276,7 +405,7 @@ export default function GamePage() {
           <section className="section" style={{ marginTop: 28 }}>
             <h2 className="game-type-title">🏆 랭킹</h2>
             {rankError && <p className="error-text">{rankError}</p>}
-            <Ranking ranked={ranked} me={me} />
+            <Ranking ranked={ranked} playerId={player.playerId} showLevel={isBattle} />
           </section>
         </div>
       )}
