@@ -19,6 +19,7 @@ import {
   gameTypeLabel,
   isMine,
   rankedFor,
+  playerTag,
   levelAdvice,
   levelLabel,
   newPlayerId,
@@ -157,6 +158,8 @@ export default function GamePage() {
   const [loadError, setLoadError] = useState("");
   const [phase, setPhase] = useState("intro"); // intro → (level) → countdown → play → result
   const [player, setPlayer] = useState({ nickname: "", playerId: "" });
+  // 랭킹에서 "나" = 이 기기 + 지금 닉네임 (닉네임을 바꾸면 다른 사람으로 셈)
+  const meTag = playerTag(player.playerId, cleanNickname(player.nickname));
   const [formError, setFormError] = useState("");
   const [items, setItems] = useState([]);
   const [battle, setBattle] = useState(null); // { level, items }
@@ -261,7 +264,7 @@ export default function GamePage() {
     }
     // 서버에 저장이 안 됐거나 늦게 보이면 이번 판 기록을 화면에만 더함
     const withMine = (list) =>
-      list.some((x) => isMine(x, player.playerId) && x.score === local.score && (x.level || "") === (local.level || "")) ? list : [...list, local];
+      list.some((x) => isMine(x, meTag) && x.score === local.score && (x.level || "") === (local.level || "")) ? list : [...list, local];
     try {
       setScores(withMine(await loadScores(game.id)));
     } catch (err) {
@@ -295,10 +298,10 @@ export default function GamePage() {
   // 결과 화면은 내가 고른 레벨의 랭킹, 시작 화면은 고른 탭
   // 랭킹은 하나 (모든 레벨, 레벨 배율이 곱해진 점수)
   const ranked = scores ? rankedFor(scores, "all") : null;
-  const playOthers = ranked ? ranked.filter((r) => !isMine(r, player.playerId)) : [];
+  const playOthers = ranked ? ranked.filter((r) => !isMine(r, meTag)) : [];
   const counts = isBattle ? battleLevelCounts(game) : null;
-  const myRank = ranked ? ranked.findIndex((x) => isMine(x, player.playerId)) : -1;
-  const myBeforeRank = beforeRanked.findIndex((x) => isMine(x, player.playerId));
+  const myRank = ranked ? ranked.findIndex((x) => isMine(x, meTag)) : -1;
+  const myBeforeRank = beforeRanked.findIndex((x) => isMine(x, meTag));
   const newBest = !!result && myRank >= 0 && (myBeforeRank < 0 || ranked[myRank].score > beforeRanked[myBeforeRank].score);
   const celebrate = newBest; // 첫 기록·최고 기록 경신이면 색종이
   const advice = result && isBattle ? levelAdvice(battle.level, result.correct, result.total) : null;
@@ -372,7 +375,7 @@ export default function GamePage() {
               )}
             </h2>
             {rankError && <p className="error-text">{rankError}</p>}
-            <Ranking ranked={ranked} playerId={player.playerId} showLevel={isBattle} />
+            <Ranking ranked={ranked} playerId={meTag} showLevel={isBattle} />
           </section>
         </>
       )}
@@ -472,14 +475,14 @@ export default function GamePage() {
                   key={`board-${round}`}
                   before={beforeRanked}
                   after={ranked}
-                  playerId={player.playerId}
+                  playerId={meTag}
                   showLevel={isBattle}
                   onSettled={() => setBoardDone(true)}
                 />
                 {boardDone && (
                   <div className="fade-in" style={{ marginTop: 28 }}>
                     <h2 className="game-type-title">🎖️ 시상대</h2>
-                    <Podium ranked={ranked} playerId={player.playerId} />
+                    <Podium ranked={ranked} playerId={meTag} />
                   </div>
                 )}
                 {celebrate && boardDone && <Confetti />}

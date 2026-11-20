@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { displayName, isMine, levelLabel } from "@/lib/gameScoring";
+import { displayName, isMine, levelLabel, playerKey } from "@/lib/gameScoring";
 
 const ROW_H = 52;
 
@@ -10,7 +10,7 @@ function reducedMotion() {
 }
 
 function rowKey(r) {
-  return r.playerId ? `p:${r.playerId}` : `n:${r.name}|${r.numberMasked}|${r.id}`;
+  return r.playerId ? playerKey(r) : `n:${r.name}|${r.numberMasked}|${r.id}`;
 }
 
 // 숫자가 from → to로 올라가는 효과
