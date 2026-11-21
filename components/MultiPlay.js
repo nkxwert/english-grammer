@@ -175,7 +175,7 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
             </button>
             {counting && (
               <button type="button" className="btn btn-outline" disabled={!canExtend} onClick={() => extendCountdown(game.id, r.seq ?? 0)}>
-                +15초 더 기다리기
+                +15초 기다리기
               </button>
             )}
             <button type="button" className="btn btn-outline" onClick={onExit}>
@@ -252,9 +252,16 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
         <div className="game-play">
           {header}
           <div className="game-countdown">
-            <span key={n} className="game-countdown-num">
-              {r.round === 0 ? n : "다음 문제!"}
-            </span>
+            {/* 첫 문제는 3·2·1 (숫자마다 애니메이션), 그 뒤로는 "다음 문제!"를 한 번만 */}
+            {r.round === 0 ? (
+              <span key={`n${n}`} className="game-countdown-num">
+                {n}
+              </span>
+            ) : (
+              <span key={`next${r.round}`} className="game-countdown-num next">
+                다음 문제!
+              </span>
+            )}
           </div>
         </div>
       );

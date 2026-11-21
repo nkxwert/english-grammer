@@ -3362,3 +3362,44 @@ th {
 .multi-wait { text-align: center; }
 .multi-wait .game-timebar { margin: 12px 0 0; }
 @media (max-width: 560px) { .multi-mode { grid-template-columns: 1fr; } }
+
+/* 같이 하기: "다음 문제!"는 한 줄로 */
+.game-countdown-num.next { font-size: 48px; white-space: nowrap; }
+
+/* ---- 휴대폰 화면 (게임) ---- */
+@media (max-width: 560px) {
+  .game-countdown { min-height: 40vh; }
+  .game-countdown-num { font-size: 64px; }
+  .game-countdown-num.next { font-size: 36px; }
+
+  /* 정답 공개 카드 안의 리더보드가 좁아지지 않도록 */
+  .game-feedback { padding: 14px; }
+  .game-feedback-badge { font-size: 18px; }
+  .game-feedback-pts { font-size: 20px; }
+  .mini-board { padding: 8px; margin-left: -4px; margin-right: -4px; }
+  .mini-board-head { flex-direction: column; align-items: flex-start; gap: 0; }
+  .live-rank { width: 22px; font-size: 13px; }
+  .live-row { left: 26px; padding: 0 10px; gap: 6px; font-size: 14px; }
+  .live-row .game-rank-meta { display: none; }
+  .live-row .battle-level-tag { padding: 0 5px; font-size: 11px; }
+  .game-rank-score { min-width: 0; }
+
+  /* 대기실 버튼: 바로 시작은 한 줄 전체, 나머지는 반씩 */
+  .multi-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .multi-actions .btn { padding: 12px 8px; }
+  .multi-actions .btn:first-child { grid-column: 1 / -1; }
+  .multi-actions .btn:only-child { grid-column: 1 / -1; }
+  .multi-count { font-size: 22px; }
+  .multi-count span { font-size: 40px; }
+  .multi-count.small { font-size: 18px; }
+
+  /* 위 점수판 */
+  .battle-board { gap: 6px; }
+  .battle-player-name { font-size: 13px; }
+  .battle-round { padding: 0 2px; }
+
+  /* 시상대 이름이 길면 줄임 */
+  .podium-nick { font-size: 14px; }
+  .podium-medal { font-size: 22px; }
+}
+@media (max-width: 560px) { .multi-actions .btn:nth-child(2):last-child { grid-column: 1 / -1; } }
