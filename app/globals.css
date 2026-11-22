@@ -3431,3 +3431,4 @@ th {
 .page-state.on { background: var(--good-bg); color: var(--good); }
 .page-state.off { background: var(--bad-bg); color: var(--bad); }
 @media (max-width: 560px) { .page-shutdown-text { font-size: 18px; } }
+.multi-notice { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: var(--bad-bg); color: var(--bad); font-weight: 500; }

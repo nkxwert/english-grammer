@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { collection, onSnapshot } from "firebase/firestore";
+import { collection, getDocs, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import {
   COUNTDOWN_MAX_MS,
@@ -21,6 +21,9 @@ import {
   nextStep,
   playerDocId,
   playerRef,
+  tabPlayerId,
+  IDLE_KICK_MS,
+  MIN_PLAYERS,
   loadMemo,
   saveMemo,
   roomRef,
@@ -54,7 +57,9 @@ function boardRows(members, round, minusThisRound) {
 }
 
 // 같이 하기 한 판 전체: 대기실 → 문제(점수 비공개) → 정답·방 리더보드 → … → 최종 순위
-export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
+export default function MultiPlay({ game, level, nickname, onExit }) {
+  // 같이 하기에서는 탭(창)마다 다른 참가자 (같은 브라우저 두 탭에서 같은 이름이어도 섞이지 않음)
+  const [playerId] = useState(() => tabPlayerId());
   const pid = playerDocId(playerId, nickname);
   const meTag = playerTag(playerId, nickname);
   const [room, setRoom] = useState(undefined); // undefined = 불러오는 중, null = 아직 방 없음
@@ -62,6 +67,7 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
   const [offset, setOffset] = useState(0); // 서버 시계 - 내 시계
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState("");
+  const [ruleError, setRuleError] = useState(false);
   // 이번 판 내 답 기록 { session, results: {라운드 키: 결과}, streak } — 기기에 저장해서 다시 들어와도 유지
   const memo = useRef({ session: -1, results: {}, streak: 0 });
   const busy = useRef(false);
@@ -93,10 +99,28 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
       lastStamp = t;
       setOffset(t - Date.now());
     });
-    joinRoom(game.id, pid, { playerId, nickname, level, startReady: -1 }).catch((err) =>
-      setError("방에 들어가지 못했어요: " + err.message)
-    );
-    const hb = setInterval(() => heartbeat(game.id, pid), HEARTBEAT_MS);
+    // 방에 같은 닉네임을 쓰는 다른 친구가 있으면 들어가지 않음 (같은 이름이 한 사람처럼 섞이지 않도록)
+    getDocs(collection(db, "rooms", game.id, "players"))
+      .then((snap) => {
+        if (!alive) return;
+        const now = Date.now();
+        const clash = snap.docs.some((d) => {
+          const p = d.data({ serverTimestamps: "estimate" });
+          return d.id !== pid && p.nickname === nickname && isAlive(p, now);
+        });
+        if (clash) {
+          setError(
+            `"${nickname}" 닉네임을 쓰는 친구가 이미 방에 있어요. 다른 닉네임으로 들어오거나, 방금 나간 거라면 1분 뒤에 다시 들어와 주세요.`
+          );
+          return;
+        }
+        return joinRoom(game.id, pid, { playerId, nickname, level, startReady: -1 });
+      })
+      .catch((err) => setError("방에 들어가지 못했어요: " + err.message));
+    // 화면을 보고 있을 때만 "있어요" 신호 (다른 앱으로 가거나 화면을 끄면 신호가 끊겨서 친구들은 기다리지 않음)
+    const hb = setInterval(() => {
+      if (document.visibilityState === "visible") heartbeat(game.id, pid);
+    }, HEARTBEAT_MS);
     const bye = () => leaveRoom(game.id, pid);
     window.addEventListener("pagehide", bye);
     return () => {
@@ -107,6 +131,44 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
       clearInterval(hb);
       window.removeEventListener("pagehide", bye);
       bye();
+    };
+  }, [game.id, pid]);
+
+  // 5분 동안 화면을 떠나 있거나(다른 앱·화면 끔) 아무것도 누르지 않으면 같이 하기에서 나감
+  // (화면만 켜 두고 자리를 비워도 게임이 계속 이어지지 않도록)
+  useEffect(() => {
+    let lastInput = Date.now();
+    let hiddenAt = document.visibilityState === "hidden" ? Date.now() : 0;
+    let done = false;
+    const kick = (why) => {
+      if (done) return;
+      done = true;
+      onExit(why);
+    };
+    const onInput = () => {
+      lastInput = Date.now();
+    };
+    const onVis = () => {
+      if (document.visibilityState === "hidden") hiddenAt = Date.now();
+      else {
+        if (hiddenAt && Date.now() - hiddenAt > IDLE_KICK_MS) kick("5분 넘게 화면을 떠나 있어서 같이 하기에서 나왔어요.");
+        hiddenAt = 0;
+        lastInput = Date.now();
+        heartbeat(game.id, pid);
+      }
+    };
+    const check = setInterval(() => {
+      if (document.visibilityState === "visible" && Date.now() - lastInput > IDLE_KICK_MS) {
+        kick("5분 동안 아무것도 누르지 않아서 같이 하기에서 나왔어요.");
+      }
+    }, 5000);
+    const events = ["pointerdown", "keydown", "touchstart", "wheel"];
+    events.forEach((e) => window.addEventListener(e, onInput, { passive: true }));
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(check);
+      events.forEach((e) => window.removeEventListener(e, onInput));
+      document.removeEventListener("visibilitychange", onVis);
     };
   }, [game.id, pid]);
 
@@ -123,9 +185,15 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
     if (!change) return;
     lastTry.current = now;
     busy.current = true;
-    transition(game.id, room?.seq ?? 0, change).finally(() => {
-      busy.current = false;
-    });
+    transition(game.id, room?.seq ?? 0, change)
+      .then((err) => {
+        // 저장이 규칙에 막히면(규칙을 아직 다시 게시하지 않았을 때 등) 화면에 알려 줌
+        if (err && /permission/i.test(String(err.code || err.message))) setRuleError(true);
+        else if (!err) setRuleError(false);
+      })
+      .finally(() => {
+        busy.current = false;
+      });
   }, [now, room, players, game]);
 
   const me = players.find((p) => p.id === pid);
@@ -147,7 +215,7 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
     return (
       <div className="card">
         <p className="error-text">{error}</p>
-        <button type="button" className="btn btn-outline" onClick={onExit}>
+        <button type="button" className="btn btn-outline" onClick={() => onExit()}>
           나가기
         </button>
       </div>
@@ -179,13 +247,21 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
             <p className="multi-count small">친구를 기다리는 중…</p>
           )}
           <p className="muted">
-            {MIN_AUTO_START}명 이상 모이면 30초 뒤 시작해요. 모두 &quot;바로 시작&quot;을 누르면 바로 시작해요 ({MIN_READY_START}명부터).
+            {alive.length < MIN_PLAYERS
+              ? "혼자서는 시작할 수 없어요. 친구가 1명 이상 더 들어오면 시작할 수 있어요."
+              : `${MIN_AUTO_START}명 이상 모이면 30초 뒤 시작해요. 모두 "바로 시작"을 누르면 바로 시작해요 (${MIN_READY_START}명부터).`}
           </p>
+          {ruleError && (
+            <p className="error-text">
+              게임을 시작하지 못했어요. 선생님께 알려 주세요. (선생님: Firebase 콘솔에서 Firestore 규칙을 최신 firestore.rules로 다시 게시해 주세요)
+            </p>
+          )}
           <div className="multi-actions">
             <button
               type="button"
               className={iReady ? "btn btn-outline" : "btn btn-accent"}
               onClick={() => markStartReady(game.id, pid, iReady ? -1 : r.session)}
+              disabled={!iReady && alive.length < MIN_PLAYERS}
             >
               {iReady ? "바로 시작 취소" : "바로 시작"} ({ready.length}/{alive.length})
             </button>
@@ -194,7 +270,7 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
                 +15초 기다리기
               </button>
             )}
-            <button type="button" className="btn btn-outline" onClick={onExit}>
+            <button type="button" className="btn btn-outline" onClick={() => onExit()}>
               나가기
             </button>
           </div>
@@ -223,7 +299,7 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
         <p className="muted">
           {r.status === "finished" ? "곧 끝나요." : `${r.round + 1} / ${r.rounds} 문제 진행 중`} 다음 판에 같이 할 수 있어요. 이 화면에서 기다려 주세요.
         </p>
-        <button type="button" className="btn btn-outline" onClick={onExit}>
+        <button type="button" className="btn btn-outline" onClick={() => onExit()}>
           나가기
         </button>
       </div>
@@ -370,9 +446,12 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
   }
 
   // ---- 끝: 최종 순위 ----
-  const final = boardRows(members, r.rounds - 1, () => false);
+  // 친구들이 나가서 혼자 남으면 일찍 끝남
+  const endedEarly = r.round + 1 < r.rounds;
+  const played = endedEarly ? r.round + 1 : r.rounds;
+  const final = boardRows(members, played - 1, () => false);
   const myRank = final.findIndex((x) => x.id === pid);
-  const advice = levelAdvice(playLevel, me.correct || 0, r.rounds);
+  const advice = levelAdvice(playLevel, me.correct || 0, played);
   return (
     <div className="fade-in">
       <div className="card game-result pop-in">
@@ -380,16 +459,20 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
         <p className={`battle-outcome${myRank === 0 ? " win" : ""}`}>{myRank === 0 ? "🏆 1등!" : `${myRank + 1}등`}</p>
         <p className="game-result-score">{(me.score || 0).toLocaleString()}점</p>
         <p>
-          {r.rounds}문제 중 <strong>{me.correct || 0}개</strong> 정답 · {final.length}명 중 {myRank + 1}등
+          {played}문제 중 <strong>{me.correct || 0}개</strong> 정답 · {final.length}명 중 {myRank + 1}등
         </p>
+        {endedEarly && <p className="muted">친구들이 나가서 혼자 남아 게임이 일찍 끝났어요. (같이 하기는 2명 이상일 때만 돼요)</p>}
         <div className={`battle-advice ${advice.tone}`}>
           <strong>내가 고른 레벨: {levelLabel(playLevel)}</strong>
           <p>{advice.text}</p>
         </div>
         <p className="muted" style={{ marginTop: 12 }}>
-          {secs(r.finishedAt + FINISHED_MS - now)}초 뒤 대기실로 돌아가요. 같이 하기 점수는 랭킹에 올라가지 않아요.
+          {alive.length >= MIN_PLAYERS
+            ? `${secs(r.finishedAt + FINISHED_MS - now)}초 뒤 다음 판이 자동으로 시작돼요.`
+            : `${secs(r.finishedAt + FINISHED_MS - now)}초 뒤 대기실로 돌아가요.`}{" "}
+          같이 하기 점수는 랭킹에 올라가지 않아요.
         </p>
-        <button type="button" className="btn btn-outline" style={{ marginTop: 8 }} onClick={onExit}>
+        <button type="button" className="btn btn-outline" style={{ marginTop: 8 }} onClick={() => onExit()}>
           나가기
         </button>
       </div>

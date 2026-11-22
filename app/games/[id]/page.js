@@ -158,7 +158,8 @@ export default function GamePage() {
   const [game, setGame] = useState(undefined);
   const [loadError, setLoadError] = useState("");
   const [phase, setPhase] = useState("intro"); // intro → (level) → countdown → play → result / 같이 하기: intro → level → multi
-  const [mode, setMode] = useState("solo"); // solo(혼자 하기) | multi(같이 하기)
+  const [mode, setMode] = useState("solo");
+  const [notice, setNotice] = useState(""); // 같이 하기에서 자동으로 나왔을 때 안내 // solo(혼자 하기) | multi(같이 하기)
   const [player, setPlayer] = useState({ nickname: "", playerId: "" });
   // 랭킹에서 "나" = 이 기기 + 지금 닉네임 (닉네임을 바꾸면 다른 사람으로 셈)
   const meTag = playerTag(player.playerId, cleanNickname(player.nickname));
@@ -229,6 +230,7 @@ export default function GamePage() {
   function submitNickname(e, how = "solo") {
     e?.preventDefault();
     setMode(how);
+    setNotice("");
     const nickname = cleanNickname(player.nickname);
     if (nickname.length < 2) return setFormError("닉네임을 2글자 이상 써 주세요.");
     setFormError("");
@@ -349,6 +351,11 @@ export default function GamePage() {
               연속으로 맞히면 보너스!
             </p>
           </header>
+          {notice && (
+            <p className="multi-notice pop-in" role="status">
+              {notice}
+            </p>
+          )}
           <form className="card game-intro" onSubmit={submitNickname}>
             <div className="field">
               <label htmlFor="gp-nick">닉네임</label>
@@ -411,7 +418,11 @@ export default function GamePage() {
       )}
 
       {phase === "multi" && battle && (
-        <MultiPlay game={game} level={battle.level} nickname={cleanNickname(player.nickname)} playerId={player.playerId} onExit={() => setPhase("intro")} />
+        <MultiPlay game={game} level={battle.level} nickname={cleanNickname(player.nickname)} onExit={(why) => {
+            setNotice(why || "");
+            setPhase("intro");
+          }}
+        />
       )}
 
       {phase === "countdown" && (
