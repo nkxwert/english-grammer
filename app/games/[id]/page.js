@@ -314,7 +314,7 @@ export default function GamePage() {
     <div className="page game-page fade-in">
       <div className="topbar">
         <div className="brand">
-          {gameTypeLabel(game.type)} <span className="game-beta">beta</span>
+          {gameTypeLabel(game.type)} <span className="game-beta">alpha</span>
         </div>
         <div className="actions">
           {phase === "play" || phase === "countdown" ? (

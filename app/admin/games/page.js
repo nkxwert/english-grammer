@@ -102,7 +102,7 @@ export default function AdminGames() {
       <div className="section">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
           <h1 style={{ margin: 0 }}>
-            <span className="hero-exam">{examLabel(exam)}</span> · 게임 <span className="game-beta">beta</span>
+            <span className="hero-exam">{examLabel(exam)}</span> · 게임 <span className="game-beta">alpha</span>
           </h1>
           <Link href="/admin/games/new" className="btn btn-accent">
             + 새 게임 만들기
