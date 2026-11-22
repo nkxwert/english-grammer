@@ -231,7 +231,7 @@ export default function Home() {
         <span className="game-banner-icon" aria-hidden="true">🎮</span>
         <span className="game-banner-main">
           <span className="game-banner-title">
-            게임 <span className="game-beta">beta</span>
+            게임 <span className="game-beta">alpha</span>
           </span>
           <span className="game-banner-sub">
             {gamesMode === "all" ? "스피드 영작 · 문법 카드 · 문법 배틀 — 랭킹에 도전!" : "⚔️ 문법 배틀 — 내 레벨 골라 랭킹에 도전!"}

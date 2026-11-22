@@ -9,7 +9,8 @@ const MENU_ITEMS = [
   { href: "/admin", label: "수업 목록" },
   { href: "/admin/submissions", label: "사용 현황" },
   { href: "/admin/passages", label: "지문 즐겨찾기" },
-  { href: "/admin/games", label: "게임 (beta)" },
+  { href: "/admin/games", label: "게임 (alpha)" },
+  { href: "/admin/pages", label: "페이지 관리" },
 ];
 
 export default function AdminMenu() {

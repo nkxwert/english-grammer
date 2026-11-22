@@ -222,7 +222,7 @@ export default function AdminGameEdit() {
           </Link>
         </p>
         <h1>
-          {isNew ? "새 게임 만들기" : "게임 수정"} <span className="game-beta">beta</span>
+          {isNew ? "새 게임 만들기" : "게임 수정"} <span className="game-beta">alpha</span>
         </h1>
         {loadError ? (
           <p className="error-text">{loadError}</p>

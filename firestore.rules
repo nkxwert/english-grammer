@@ -131,12 +131,13 @@ service cloud.firestore {
       match /players/{pid} {
         allow read: if true;
         allow create, update: if request.resource.data.keys().hasOnly([
-            'playerId', 'nickname', 'level', 'startReady', 'lastSeen', 'joinedAt', 'session',
+            'playerId', 'nickname', 'level', 'playLevel', 'startReady', 'lastSeen', 'joinedAt', 'session',
             'score', 'correct', 'lastPoints', 'lastCorrect', 'answeredKey', 'readyKey'])
           && shortString(request.resource.data.playerId, 40)
           && shortString(request.resource.data.nickname, 12)
           && request.resource.data.nickname.size() >= 2
           && request.resource.data.level in ['easy', 'mid', 'hard']
+          && (!('playLevel' in request.resource.data) || request.resource.data.playLevel in ['easy', 'mid', 'hard'])
           && (!('score' in request.resource.data)
               || (request.resource.data.score is int && request.resource.data.score >= 0 && request.resource.data.score <= 100000))
           && (!('lastPoints' in request.resource.data)

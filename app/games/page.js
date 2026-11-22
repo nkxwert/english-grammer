@@ -95,7 +95,7 @@ export default function GamesHome() {
 
       <header className="hero">
         <div className="hero-eyebrow">
-          게임 <span className="game-beta">beta</span>
+          게임 <span className="game-beta">alpha</span>
         </div>
         <h1 className="hero-title">
           <span className="hero-exam">{examLabel(exam)}</span> 게임
