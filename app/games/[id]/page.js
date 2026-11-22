@@ -11,7 +11,6 @@ import { useExamColor } from "@/lib/useExam";
 import { trackUsage } from "@/lib/usage";
 import {
   GAME_LEVELS,
-  QUIZ_KINDS,
   NICKNAME_MAX,
   battleLevelCounts,
   cleanNickname,
@@ -135,16 +134,6 @@ function LevelPicker({ counts, picked, onPick, onBack }) {
 // 고른 레벨 문제 중에서 매 판 무작위로 뽑기 (같은 문제는 한 판에 한 번만, 모자라면 있는 만큼)
 function dealBattle(game, level) {
   return shuffle(playableItems(game).filter((it) => it.level === level)).slice(0, game.roundCount);
-}
-
-// 이 게임에 들어 있는 문제 종류 안내 ("스피드 영작(25초) · 문법 카드 · 빈칸 채우기(20초)")
-function kindsText(game) {
-  const kinds = new Set(playableItems(game).map((it) => it.kind));
-  const quiz = QUIZ_KINDS.filter((k) => k.key !== "speed" && kinds.has(k.key)).map((k) => k.label);
-  const parts = [];
-  if (kinds.has("speed")) parts.push(`스피드 영작(${game.speedSeconds}초)`);
-  if (quiz.length) parts.push(`${quiz.join(" · ")}(${game.answerSeconds}초)`);
-  return parts.join(" · ") || "문법 퀴즈";
 }
 
 // 결과 점수: 0부터 올라가는 숫자
@@ -342,14 +331,14 @@ export default function GamePage() {
               {!isBattle && <> · 난이도 {levelLabel(game.level)} · 문제 {playableItems(game).length}개</>}
             </div>
             <h1 className="hero-title">{game.title}</h1>
-            <p className="muted">
-              {isBattle
-                ? `먼저 내 레벨(하/중/상)을 골라요. 그 레벨에서 ${game.roundCount}문제가 무작위로 나와요. 문제는 ${kindsText(game)}. 빨리 맞힐수록, 어려운 레벨일수록 점수가 커요. 문제를 풀 때마다 랭킹에서 몇 위까지 올라갔는지 보여 줘요.`
-                : game.type === "speed"
-                ? `한국어 문장이 ${game.showSeconds}초 동안 보였다가 사라져요. 기억해서 영어로 쓰세요. 정답과 비슷할수록, 빠를수록 점수가 커요. (문제당 ${game.answerSeconds}초)`
-                : `영어 문장에 쓰인 문법을 카드 4장 중에서 고르세요. 빨리 맞힐수록 점수가 커요. (문제당 ${game.answerSeconds}초)`}{" "}
-              연속으로 맞히면 보너스!
-            </p>
+            {!isBattle && (
+              <p className="muted">
+                {game.type === "speed"
+                  ? `한국어 문장이 ${game.showSeconds}초 동안 보였다가 사라져요. 기억해서 영어로 쓰세요. 정답과 비슷할수록, 빠를수록 점수가 커요. (문제당 ${game.answerSeconds}초)`
+                  : `영어 문장에 쓰인 문법을 카드 4장 중에서 고르세요. 빨리 맞힐수록 점수가 커요. (문제당 ${game.answerSeconds}초)`}{" "}
+                연속으로 맞히면 보너스!
+              </p>
+            )}
           </header>
           {notice && (
             <p className="multi-notice pop-in" role="status">
@@ -370,9 +359,6 @@ export default function GamePage() {
               />
             </div>
             {formError && <p className="error-text">{formError}</p>}
-            <p className="muted" style={{ marginBottom: 12 }}>
-              랭킹에는 닉네임만 보여요. 실명은 쓰지 않아도 돼요. 친구가 불쾌할 수 있는 닉네임은 선생님이 지울 수 있어요.
-            </p>
             {isBattle ? (
               <div className="multi-mode">
                 <button type="submit" className="btn btn-accent game-start">
@@ -391,12 +377,7 @@ export default function GamePage() {
             )}
           </form>
           <section className="section" style={{ marginTop: 28 }}>
-            <h2 className="game-type-title">
-              🏆 랭킹
-              {isBattle && (
-                <span className="muted game-type-desc">레벨 배율(하 ×1 · 중 ×1.3 · 상 ×1.6)이 곱해진 점수</span>
-              )}
-            </h2>
+            <h2 className="game-type-title">🏆 랭킹</h2>
             {rankError && <p className="error-text">{rankError}</p>}
             <Ranking ranked={ranked} playerId={meTag} showLevel={isBattle} />
           </section>
