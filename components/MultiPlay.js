@@ -339,14 +339,16 @@ export default function MultiPlay({ game, level, nickname, onExit }) {
   // ---- 문제 ----
   if (r.status === "question") {
     if (now < r.roundStart) {
-      const n = Math.min(3, secs(r.roundStart - now)); // 3·2·1
+      // 3·2·1·시작! 1초씩 (남은 4초 → 3, 3초 → 2, 2초 → 1, 마지막 1초 → 시작!)
+      const left = r.roundStart - now;
+      const n = left > 1000 ? Math.min(3, Math.ceil((left - 1000) / 1000)) : "시작!";
       return (
         <div className="game-play">
           {header}
           <div className="game-countdown">
             {/* 첫 문제는 3·2·1 (숫자마다 애니메이션), 그 뒤로는 "다음 문제!"를 한 번만 */}
             {r.round === 0 ? (
-              <span key={`n${n}`} className="game-countdown-num">
+              <span key={`n${n}`} className={`game-countdown-num${n === "시작!" ? " next" : ""}`}>
                 {n}
               </span>
             ) : (

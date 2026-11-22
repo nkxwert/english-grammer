@@ -46,16 +46,13 @@ function ScoreHead({ index, total, score, streak }) {
 export function Countdown({ onDone }) {
   const [n, setN] = useState(3);
   useEffect(() => {
-    if (n === 0) {
-      onDone();
-      return;
-    }
-    const t = setTimeout(() => setN((x) => x - 1), 700);
+    // 3·2·1·시작! 1초씩 ("시작!"도 1초 보여 준 뒤 시작)
+    const t = setTimeout(() => (n === 0 ? onDone() : setN((x) => x - 1)), 1000);
     return () => clearTimeout(t);
   }, [n]);
   return (
     <div className="game-countdown" aria-live="polite">
-      <span key={n} className="game-countdown-num">
+      <span key={n} className={`game-countdown-num${n === 0 ? " next" : ""}`}>
         {n || "시작!"}
       </span>
     </div>
