@@ -21,6 +21,8 @@ import {
   nextStep,
   playerDocId,
   playerRef,
+  loadMemo,
+  saveMemo,
   roomRef,
   roundKey,
   submitAnswer,
@@ -43,7 +45,7 @@ function boardRows(members, round, minusThisRound) {
       id: p.id,
       playerId: p.playerId,
       nickname: p.nickname,
-      level: p.level,
+      level: p.playLevel || p.level,
       score: (p.score || 0) - (minusThisRound(p) ? p.lastPoints || 0 : 0),
       correct: (p.correct || 0) - (minusThisRound(p) && p.lastCorrect ? 1 : 0),
       total: round + 1,
@@ -60,9 +62,10 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
   const [offset, setOffset] = useState(0); // 서버 시계 - 내 시계
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState("");
-  const results = useRef({}); // 라운드 키 → 내 결과 (정답 공개 때 보여 줌)
-  const streakRef = useRef({ session: -1, streak: 0 });
+  // 이번 판 내 답 기록 { session, results: {라운드 키: 결과}, streak } — 기기에 저장해서 다시 들어와도 유지
+  const memo = useRef({ session: -1, results: {}, streak: 0 });
   const busy = useRef(false);
+  const startLeftMemo = useRef({}); // 라운드 키 → 그 문제를 처음 볼 때 남은 시간 (한 번 정하면 그대로)
   const lastTry = useRef(0);
 
   // 방·참가자 실시간 구독, 입장·하트비트·퇴장
@@ -80,10 +83,15 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
       (err) => setError("참가자 목록을 불러오지 못했어요: " + err.message)
     );
     // 내 문서에 서버 시각이 찍히면 내 시계와의 차이를 계산 (모든 화면의 타이머를 맞추기 위해)
+    // 내 문서가 다른 이유(게임 시작 등)로 바뀔 때는 예전 시각이 그대로 와서 시계가 크게 어긋나므로,
+    // 서버 시각이 "새로 찍혔을 때"만 계산 (그 차이는 통신 시간만큼만 남음)
+    let lastStamp = 0;
     const unsubMe = onSnapshot(playerRef(game.id, pid), { includeMetadataChanges: true }, (snap) => {
-      if (!snap.exists() || snap.metadata.hasPendingWrites) return;
+      if (!snap.exists() || snap.metadata.hasPendingWrites || snap.metadata.fromCache) return;
       const t = snap.data().lastSeen?.toMillis?.();
-      if (t && t > 1) setOffset(t - Date.now());
+      if (!t || t <= 1 || t === lastStamp) return;
+      lastStamp = t;
+      setOffset(t - Date.now());
     });
     joinRoom(game.id, pid, { playerId, nickname, level, startReady: -1 }).catch((err) =>
       setError("방에 들어가지 못했어요: " + err.message)
@@ -124,7 +132,15 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
   const r = room || { status: "waiting", session: 0, members: [], round: 0, rounds: 0 };
   const amMember = !!me && r.members?.includes(pid) && me.session === r.session && r.status !== "waiting" && r.status !== "countdown";
   const key = roundKey(r.session, r.round);
-  const deck = useMemo(() => (amMember ? dealMulti(game, level, r.rounds) : []), [amMember, r.session, r.rounds, level, game]);
+  // 이번 판 레벨: 시작할 때 고정된 것 (나갔다 들어와서 다른 레벨을 골라도 그대로)
+  const playLevel = amMember && me.playLevel ? me.playLevel : level;
+  // 문제 순서는 (게임·판·나)로 정해져서 나갔다 들어와도 같음
+  const deck = useMemo(
+    () => (amMember ? dealMulti(game, playLevel, r.rounds, `${game.id}|${r.session}|${pid}`) : []),
+    [amMember, r.session, r.rounds, playLevel, game, pid]
+  );
+  if (amMember && memo.current.session !== r.session) memo.current = loadMemo(game.id, pid, r.session);
+  const results = { current: memo.current.results };
   const item = deck[r.round];
 
   if (error) {
@@ -214,7 +230,7 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
     );
   }
 
-  const mult = levelMultiplier(level);
+  const mult = levelMultiplier(playLevel);
   const members = players.filter((p) => r.members.includes(p.id) && p.session === r.session);
   const activeMembers = members.filter((p) => isAlive(p, now));
   const answeredThis = (p) => p.answeredKey === key;
@@ -224,7 +240,7 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
     <div className="battle-board solo">
       <div className="battle-player active">
         <span className="battle-player-name">
-          {nickname} <span className={`battle-level-tag lv-${level}`}>{levelLabel(level)}</span>
+          {nickname} <span className={`battle-level-tag lv-${playLevel}`}>{levelLabel(playLevel)}</span>
         </span>
         <span className="battle-player-score">{myVisibleScore.toLocaleString()}</span>
       </div>
@@ -247,7 +263,7 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
   // ---- 문제 ----
   if (r.status === "question") {
     if (now < r.roundStart) {
-      const n = secs(r.roundStart - now);
+      const n = Math.min(3, secs(r.roundStart - now)); // 3·2·1
       return (
         <div className="game-play">
           {header}
@@ -267,6 +283,11 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
       );
     }
     const limit = item?.kind === "speed" ? game.speedSeconds : game.answerSeconds;
+    // 문제 중간에 들어왔으면 남은 시간만 (타이머 막대가 처음부터 꽉 차 보이지 않도록)
+    if (startLeftMemo.current[key] === undefined) {
+      startLeftMemo.current[key] = Math.max(1, Math.min(limit, Math.round(limit - (now - r.roundStart) / 1000)));
+    }
+    const startLeft = startLeftMemo.current[key];
     const roundLeft = r.roundStart + r.roundLimit * 1000 - now;
     const answered = answeredThis(me) || !!results.current[key];
 
@@ -275,11 +296,11 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
       const remaining = Math.max(0, limit - (Date.now() + offset - r.roundStart) / 1000);
       const graded = item.kind === "speed" ? gradeSpeed(item, picked) : { correct: isCorrect(item, picked) };
       const accuracy = item.kind === "speed" ? graded.similarity : graded.correct ? 1 : 0;
-      if (streakRef.current.session !== r.session) streakRef.current = { session: r.session, streak: 0 };
-      const streak = graded.correct ? streakRef.current.streak + 1 : 0;
-      streakRef.current.streak = streak;
+      const streak = graded.correct ? memo.current.streak + 1 : 0;
+      memo.current.streak = streak;
       const points = Math.round(roundPoints({ accuracy, remaining, limit, streak }) * mult);
       results.current[key] = { picked, points, ...graded };
+      saveMemo(game.id, pid, memo.current);
       submitAnswer(game.id, pid, { key, points, correct: graded.correct }).catch(() => {});
       setNow(Date.now() + offset);
     }
@@ -298,9 +319,9 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
             <TimeBar left={Math.max(0, roundLeft / 1000)} total={r.roundLimit} />
           </div>
         ) : item.kind === "speed" ? (
-          <SpeedRound key={key} item={item} showSeconds={Math.min(game.showSeconds, limit)} answerSeconds={limit} onAnswer={(typed) => answer(typed)} />
+          <SpeedRound key={key} item={item} showSeconds={Math.min(game.showSeconds, startLeft)} answerSeconds={startLeft} onAnswer={(typed) => answer(typed)} />
         ) : (
-          <QuizTurn key={key} item={item} limit={limit} hideAnswer onAnswer={(picked) => answer(picked)} picked={undefined} />
+          <QuizTurn key={key} item={item} limit={startLeft} hideAnswer onAnswer={(picked) => answer(picked)} picked={undefined} />
         )}
       </div>
     );
@@ -308,11 +329,13 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
 
   // ---- 정답 공개 + 방 리더보드 ----
   if (r.status === "reveal") {
+    // 이 기기에 내 답이 없으면(다른 기기·기록 지움) 서버에 남은 점수로 보여 줌
+    const fromServer = answeredThis(me);
     const mine = results.current[key] || {
-      picked: null,
-      points: 0,
-      correct: false,
-      similarity: 0,
+      picked: fromServer ? "" : null,
+      points: fromServer ? me.lastPoints || 0 : 0,
+      correct: fromServer ? !!me.lastCorrect : false,
+      similarity: fromServer && me.lastCorrect ? 1 : 0,
       diff: [],
       matched: item?.answer || "",
     };
@@ -349,7 +372,7 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
   // ---- 끝: 최종 순위 ----
   const final = boardRows(members, r.rounds - 1, () => false);
   const myRank = final.findIndex((x) => x.id === pid);
-  const advice = levelAdvice(level, me.correct || 0, r.rounds);
+  const advice = levelAdvice(playLevel, me.correct || 0, r.rounds);
   return (
     <div className="fade-in">
       <div className="card game-result pop-in">
@@ -360,7 +383,7 @@ export default function MultiPlay({ game, level, nickname, playerId, onExit }) {
           {r.rounds}문제 중 <strong>{me.correct || 0}개</strong> 정답 · {final.length}명 중 {myRank + 1}등
         </p>
         <div className={`battle-advice ${advice.tone}`}>
-          <strong>내가 고른 레벨: {levelLabel(level)}</strong>
+          <strong>내가 고른 레벨: {levelLabel(playLevel)}</strong>
           <p>{advice.text}</p>
         </div>
         <p className="muted" style={{ marginTop: 12 }}>
