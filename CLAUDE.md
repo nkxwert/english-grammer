@@ -24,6 +24,7 @@ Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니�
 - `submissions`: lessonId, studentName, studentNumber, questionType, grammarPointId(요약문/찾아쓰기는 "질문id:빈칸id"), questionLabel(제출 시점 문제 문구), studentAnswer, aiFeedback{score,isCorrect,explanation,suggestion}, submittedAt
 - `settings/ai`: provider, enableThinking, gradingMode(strict|lenient), maxGradeChars(기본 1500), maxGenerateChars(기본 15000)
 - `settings/site`: termLabel(홈 제목 학기 이름, 기본 "2학기"), gamesMode("battle" 기본: 학생은 문법 배틀만, 시험별로 1개면 바로 들어가고 2개 이상이면 목록 | "all": 모든 게임 목록)
+- `settings/pages`: shutdown{ "주소": {reason, at} } — 페이지 일시 중지(관리자 /admin/pages). "/"는 홈만, 나머지는 그 주소와 아래 전부, /admin은 안 막힘. app/layout.js의 PageGate가 실시간 구독해서 사유만 표시 (lib/pageShutdown.js)
 - 기기 설정(localStorage `site:prefs`): notesEnabled, notesPenMode, exam(맨 위 시험 스위치)
 - `usageDaily/{YYYY-MM-DD}`(한국 날짜): visits, lessonOpens{수업id: 횟수}, passageOpens{지문id: 횟수} — 사용 현황 그래프용, 숫자만(lib/usage.js)
 - `games`(게임 beta, 수업과 별개): title, `type`("speed"|"grammar"|"battle"), exam, `level`("easy"|"mid"|"hard", battle은 안 씀), showSeconds, answerSeconds, hidden, order, createdAt, `items[]` — speed: {id, korean, answer, alternatives[]} / grammar: {id, sentence, korean, highlight, answer, wrongs[3], explanation} / battle(문법 배틀, 혼자·문제마다 랭킹 순위 표시, `roundCount` 한 판 문제 수 3~30 기본 10, 레벨 문제 중 무작위): {id, kind("speed"|"card"|"error"|"blank"), level, sentence, korean, explanation, + speed: answer, alternatives[] / card: highlight, answer, wrongs[3] / error: sentence에 [[밑줄]], wrongIndex, fix / blank: sentence에 ___, answers[], hint}, battle 게임 필드 showSeconds·speedSeconds(스피드 영작)·answerSeconds(나머지). 새 게임은 항상 battle(모든 종류 섞기). 점수 계산은 lib/gameScoring.js(화면에서, AI 없음), battle은 레벨 배율(하1·중1.3·상1.6) 곱함
@@ -46,7 +47,7 @@ Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니�
 - 요약문 빈칸 표시는 대문자 한 글자 `(A)`만 인정 (`a(n)` 오인 방지). 같은 표시 중복 시 두 번째는 글자로 처리.
 - Firestore는 `undefined` 값을 거부 → 저장 전 `JSON.parse(JSON.stringify(data))`.
 - 복합 인덱스 피하려고 정렬은 대부분 클라이언트에서.
-- README.md에 버전별 변경 내역(v7~v37) 정리되어 있음.
+- README.md에 버전별 변경 내역(v7~v38) 정리되어 있음.
 
 ## 남은 아이디어 (요청 시)
 - 제출 기록이 수천 건 넘으면 제출 현황을 "최근 30일만 불러오기"로 바꾸기 (Firestore 무료 읽기 한도 대비).
