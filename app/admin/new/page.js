@@ -11,6 +11,7 @@ import { loadSitePrefs } from "@/lib/sitePrefs";
 import { DEFAULT_NEW_EXAM } from "@/lib/examTerm";
 import { reportError } from "@/lib/reportError";
 import LessonForm from "@/components/LessonForm";
+import { lessonQuestionCount } from "@/lib/summary";
 
 // 새 수업의 기본 시험: 맨 위 시험 스위치에서 마지막으로 고른 시험 (고른 적 없으면 기말고사)
 function startExam() {
@@ -37,7 +38,12 @@ export default function NewLesson() {
       const lessonId = pendingIdRef.current;
       const clean = JSON.parse(JSON.stringify(data)); // undefined 값 제거
       await withTimeout(
-        setDoc(doc(db, "lessons", lessonId), { ...clean, order: topOrder(), createdAt: serverTimestamp() }),
+        setDoc(doc(db, "lessons", lessonId), {
+          ...clean,
+          questionCount: lessonQuestionCount(clean), // 홈 목록용 (문제 내용 없이 개수만 읽도록)
+          order: topOrder(),
+          createdAt: serverTimestamp(),
+        }),
         20000
       );
       pendingIdRef.current = null;

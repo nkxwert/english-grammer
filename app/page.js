@@ -15,6 +15,8 @@ import { loadSiteSettings } from "@/lib/siteSettings";
 import { draftHasWork, loadLessonDraft } from "@/lib/lessonDraft";
 import { hasBoard, whiteboardKey } from "@/lib/whiteboardStorage";
 import { trackUsage } from "@/lib/usage";
+import { lightList } from "@/lib/lightRead";
+import { passagePreview } from "@/lib/summary";
 
 const TABS = [
   { key: "general", label: "문법 영작", desc: "영작 · 빈칸 · 순서 · 어법" },
@@ -43,6 +45,8 @@ function questionCount(l) {
 }
 
 const HOME_CACHE = "home:cache:v1";
+const LESSON_FIELDS = ["title", "category", "exam", "order", "hidden", "createdAt", "questionCount"];
+const PASSAGE_FIELDS = ["title", "exam", "order", "createdAt", "preview"];
 
 function readHomeCache() {
   try {
@@ -66,7 +70,8 @@ function lightLesson(l) {
     exam: l.exam,
     order: l.order,
     createdAtMs: l.createdAt?.toMillis?.() ?? 0,
-    count: questionCount(l),
+    // 저장할 때 계산해 둔 문제 수 (예전 수업은 관리자 목록을 한 번 열면 채워짐)
+    count: typeof l.questionCount === "number" ? l.questionCount : "grammarPoints" in l || "translateSentences" in l ? questionCount(l) : null,
   };
 }
 
@@ -94,7 +99,7 @@ function LessonList({ lessons, inProgress, emptyText }) {
               {l.title}
               {inProgress.has(l.id) && <span className="home-badge">풀던 중</span>}
             </div>
-            <div className="home-item-sub">문제 {l.count ?? questionCount(l)}개</div>
+            {l.count != null && <div className="home-item-sub">문제 {l.count}개</div>}
           </div>
           <span className="home-item-go">{inProgress.has(l.id) ? "이어서 풀기" : "시작하기"}</span>
         </Link>
@@ -134,7 +139,7 @@ function PassageList({ passages, error }) {
               {p.title}
               {p.hasNotes && <span className="home-badge">필기 있음</span>}
             </div>
-            <div className="home-item-sub passage-preview">{p.preview}</div>
+            {p.preview && <div className="home-item-sub passage-preview">{p.preview}</div>}
           </div>
           <span className="home-item-go">분석하기</span>
         </Link>
@@ -158,9 +163,11 @@ export default function Home() {
   async function load() {
     setLoadError("");
     setPassageError("");
+    // 제목·개수 같은 목록에 필요한 항목만 받음 (문제·지문 내용은 들어갈 때 받음)
+    const full = (q) => async () => (await readWithRecovery(() => getDocs(q))).docs.map((d) => ({ id: d.id, ...d.data() }));
     const [lessonRes, passageRes, settings] = await Promise.allSettled([
-      readWithRecovery(() => getDocs(query(collection(db, "lessons"), orderBy("createdAt", "desc")))),
-      readWithRecovery(() => getDocs(collection(db, "passages"))),
+      lightList("lessons", LESSON_FIELDS, full(query(collection(db, "lessons"), orderBy("createdAt", "desc")))),
+      lightList("passages", PASSAGE_FIELDS, full(collection(db, "passages"))),
       loadSiteSettings(),
     ]);
     const cache = readHomeCache() || {};
@@ -171,15 +178,15 @@ export default function Home() {
       cache.gamesMode = settings.value.gamesMode;
     }
     if (passageRes.status === "fulfilled") {
-      const list = passageRes.value.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .filter((p) => String(p.content || "").trim())
+      const list = passageRes.value
+        .map((p) => ({ ...p, preview: typeof p.preview === "string" ? p.preview : passagePreview(p.content) }))
+        .filter((p) => !("content" in p) || String(p.content || "").trim())
         .sort(sortPassages)
         .map((p) => ({
           id: p.id,
           exam: examOf(p),
           title: p.title || "제목 없는 지문",
-          preview: String(p.content).trim().slice(0, 160),
+          preview: p.preview,
         }));
       setPassages(withNotes(list));
       cache.passages = list;
@@ -189,8 +196,7 @@ export default function Home() {
     }
     if (lessonRes.status === "fulfilled") {
       // 화면에 필요한 것만 (문제 내용 전체는 버림 → 기억해 두기도 가벼움)
-      const list = lessonRes.value.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
+      const list = lessonRes.value
         .filter((l) => !l.hidden)
         .sort(sortLessons)
         .map(lightLesson);

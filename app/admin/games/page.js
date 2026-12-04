@@ -13,6 +13,7 @@ import { useExam, useExamColor } from "@/lib/useExam";
 import { gameTypeLabel, levelLabel } from "@/lib/gameScoring";
 import AdminTopbar from "@/components/AdminTopbar";
 import LoadingDots from "@/components/LoadingDots";
+import { backfillSummary, gameItemCount } from "@/lib/summary";
 
 export default function AdminGames() {
   const user = useAdminAuth();
@@ -30,7 +31,10 @@ export default function AdminGames() {
     setError("");
     try {
       const snap = await readWithRecovery(() => getDocs(collection(db, "games")));
-      setGames(snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(sortLessons));
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(sortLessons);
+      setGames(list);
+      // 게임 목록용 문제 수가 없거나 틀린 게임은 채워 둠
+      backfillSummary("games", list, "itemCount", gameItemCount).catch((e) => console.warn("itemCount", e));
     } catch (err) {
       setError("게임 목록을 불러오지 못했습니다: " + err.message);
     } finally {

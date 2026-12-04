@@ -24,6 +24,7 @@ import { withTimeout } from "@/lib/withTimeout";
 import { PassageCardSkeleton } from "@/components/Skeleton";
 import { DEFAULT_NEW_EXAM, EXAM_TERMS, examLabel, examOf } from "@/lib/examTerm";
 import { useExam, useExamColor } from "@/lib/useExam";
+import { backfillSummary, passagePreview } from "@/lib/summary";
 
 export default function PassageLibrary() {
   const user = useAdminAuth();
@@ -52,7 +53,10 @@ export default function PassageLibrary() {
     setError("");
     try {
       const snap = await readWithRecovery(() => getDocs(collection(db, "passages")));
-      setPassages(snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(sortPassages));
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(sortPassages);
+      setPassages(list);
+      // 홈 목록용 미리보기가 없거나 틀린 지문은 채워 둠
+      backfillSummary("passages", list, "preview", (p) => passagePreview(p.content)).catch((e) => console.warn("preview", e));
     } catch (err) {
       setError("불러오지 못했습니다: " + err.message);
     } finally {
@@ -68,6 +72,7 @@ export default function PassageLibrary() {
       await addDoc(collection(db, "passages"), {
         title: newTitle.trim(),
         content: newContent.trim(),
+        preview: passagePreview(newContent),
         exam: newExam,
         order: topOrder(),
         createdAt: serverTimestamp(),
@@ -97,6 +102,7 @@ export default function PassageLibrary() {
       await updateDoc(doc(db, "passages", id), {
         title: editTitle.trim(),
         content: editContent.trim(),
+        preview: passagePreview(editContent),
         exam: editExam,
       });
       setEditingId(null);

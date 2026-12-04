@@ -22,6 +22,7 @@ import AdminTopbar from "@/components/AdminTopbar";
 import LoadingDots from "@/components/LoadingDots";
 import { examLabel, examOf } from "@/lib/examTerm";
 import { useExam, useExamColor } from "@/lib/useExam";
+import { backfillSummary, lessonQuestionCount } from "@/lib/summary";
 
 function questionCount(l) {
   if (l.category === "translate") return l.translateSentences?.length ?? 0;
@@ -65,6 +66,8 @@ export default function AdminDashboard() {
       const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       list.sort(sortLessons);
       setLessons(list);
+      // 홈 목록용 문제 수가 없거나 틀린 수업은 채워 둠 (실패해도 목록에는 영향 없음)
+      backfillSummary("lessons", list, "questionCount", lessonQuestionCount).catch((e) => console.warn("questionCount", e));
     } catch (err) {
       console.error(err);
       setLessonsError("수업 목록을 불러오지 못했습니다: " + err.message);

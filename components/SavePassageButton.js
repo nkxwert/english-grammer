@@ -5,6 +5,7 @@ import { addDoc, collection, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { topOrder } from "@/lib/sortByOrder";
 import { ExamContext } from "@/lib/examTerm";
+import { passagePreview } from "@/lib/summary";
 
 export default function SavePassageButton({ content }) {
   const exam = useContext(ExamContext);
@@ -28,6 +29,7 @@ export default function SavePassageButton({ content }) {
       await addDoc(collection(db, "passages"), {
         title: title.trim(),
         content: text,
+        preview: passagePreview(text),
         exam,
         order: topOrder(),
         createdAt: serverTimestamp(),
