@@ -42,6 +42,42 @@ function questionCount(l) {
   );
 }
 
+const HOME_CACHE = "home:cache:v1";
+
+function readHomeCache() {
+  try {
+    return JSON.parse(localStorage.getItem(HOME_CACHE));
+  } catch {
+    return null;
+  }
+}
+
+function writeHomeCache(c) {
+  try {
+    localStorage.setItem(HOME_CACHE, JSON.stringify(c));
+  } catch {}
+}
+
+function lightLesson(l) {
+  return {
+    id: l.id,
+    title: l.title,
+    category: l.category,
+    exam: l.exam,
+    order: l.order,
+    createdAtMs: l.createdAt?.toMillis?.() ?? 0,
+    count: questionCount(l),
+  };
+}
+
+function withCreatedAt(l) {
+  return { ...l, createdAt: { toMillis: () => l.createdAtMs || 0 } };
+}
+
+function withNotes(list) {
+  return list.map((p) => ({ ...p, hasNotes: hasBoard(whiteboardKey(p.id)) }));
+}
+
 function readTab() {
   const t = new URLSearchParams(window.location.search).get("tab");
   return TABS.some((x) => x.key === t) ? t : "general";
@@ -52,13 +88,13 @@ function LessonList({ lessons, inProgress, emptyText }) {
   return (
     <div className="home-list">
       {lessons.map((l) => (
-        <Link key={l.id} href={`/lesson/${l.id}`} className="home-item">
+        <Link key={l.id} href={`/lesson/${l.id}`} className="home-item" prefetch={false}>
           <div className="home-item-main">
             <div className="home-item-title">
               {l.title}
               {inProgress.has(l.id) && <span className="home-badge">풀던 중</span>}
             </div>
-            <div className="home-item-sub">문제 {questionCount(l)}개</div>
+            <div className="home-item-sub">문제 {l.count ?? questionCount(l)}개</div>
           </div>
           <span className="home-item-go">{inProgress.has(l.id) ? "이어서 풀기" : "시작하기"}</span>
         </Link>
@@ -92,7 +128,7 @@ function PassageList({ passages, error }) {
   return (
     <div className="home-list">
       {passages.map((p) => (
-        <Link key={p.id} href={`/analyze/${p.id}`} className="home-item">
+        <Link key={p.id} href={`/analyze/${p.id}`} className="home-item" prefetch={false}>
           <div className="home-item-main">
             <div className="home-item-title">
               {p.title}
@@ -117,48 +153,70 @@ export default function Home() {
   const [tab, setTab] = useState("general");
   const [inProgress, setInProgress] = useState(() => new Set());
 
+  // 마지막으로 받은 목록을 이 기기에 기억해 두었다가 바로 보여 주고, 뒤에서 새로 받아 바꿈
+  // (다시 들어올 때 기다리지 않도록). 새로 받지 못하면 기억해 둔 목록을 그대로 두고 안내만 함.
+  async function load() {
+    setLoadError("");
+    setPassageError("");
+    const [lessonRes, passageRes, settings] = await Promise.allSettled([
+      readWithRecovery(() => getDocs(query(collection(db, "lessons"), orderBy("createdAt", "desc")))),
+      readWithRecovery(() => getDocs(collection(db, "passages"))),
+      loadSiteSettings(),
+    ]);
+    const cache = readHomeCache() || {};
+    if (settings.status === "fulfilled") {
+      setTermLabel(settings.value.termLabel);
+      setGamesMode(settings.value.gamesMode);
+      cache.termLabel = settings.value.termLabel;
+      cache.gamesMode = settings.value.gamesMode;
+    }
+    if (passageRes.status === "fulfilled") {
+      const list = passageRes.value.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((p) => String(p.content || "").trim())
+        .sort(sortPassages)
+        .map((p) => ({
+          id: p.id,
+          exam: examOf(p),
+          title: p.title || "제목 없는 지문",
+          preview: String(p.content).trim().slice(0, 160),
+        }));
+      setPassages(withNotes(list));
+      cache.passages = list;
+    } else {
+      console.error(passageRes.reason);
+      setPassageError("지문 목록을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 불러와 주세요.");
+    }
+    if (lessonRes.status === "fulfilled") {
+      // 화면에 필요한 것만 (문제 내용 전체는 버림 → 기억해 두기도 가벼움)
+      const list = lessonRes.value.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((l) => !l.hidden)
+        .sort(sortLessons)
+        .map(lightLesson);
+      setInProgress(new Set(list.filter((l) => draftHasWork(loadLessonDraft(l.id))).map((l) => l.id)));
+      setLessons(list.map(withCreatedAt));
+      cache.lessons = list;
+    } else {
+      console.error(lessonRes.reason);
+      setLoadError("수업 목록을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 불러와 주세요.");
+      setLessons((prev) => prev || []);
+    }
+    if (lessonRes.status === "fulfilled" || passageRes.status === "fulfilled") writeHomeCache(cache);
+  }
+
   useEffect(() => {
     trackUsage("visit");
     setTab(readTab());
-    (async () => {
-      const [lessonRes, passageRes, settings] = await Promise.allSettled([
-        readWithRecovery(() => getDocs(query(collection(db, "lessons"), orderBy("createdAt", "desc")))),
-        readWithRecovery(() => getDocs(collection(db, "passages"))),
-        loadSiteSettings(),
-      ]);
-      if (settings.status === "fulfilled") {
-        setTermLabel(settings.value.termLabel);
-        setGamesMode(settings.value.gamesMode);
-      }
-      if (passageRes.status === "fulfilled") {
-        setPassages(
-          passageRes.value.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .filter((p) => String(p.content || "").trim())
-            .sort(sortPassages)
-            .map((p) => ({
-              id: p.id,
-              exam: examOf(p),
-              title: p.title || "제목 없는 지문",
-              preview: String(p.content).trim().slice(0, 160),
-              hasNotes: hasBoard(whiteboardKey(p.id)),
-            }))
-        );
-      } else {
-        console.error(passageRes.reason);
-        setPassageError("지문 목록을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");
-      }
-      if (lessonRes.status === "fulfilled") {
-        const list = lessonRes.value.docs.map((d) => ({ id: d.id, ...d.data() })).filter((l) => !l.hidden);
-        list.sort(sortLessons);
-        setInProgress(new Set(list.filter((l) => draftHasWork(loadLessonDraft(l.id))).map((l) => l.id)));
-        setLessons(list);
-      } else {
-        console.error(lessonRes.reason);
-        setLoadError("수업 목록을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");
-        setLessons([]);
-      }
-    })();
+    const cache = readHomeCache();
+    if (cache?.lessons) {
+      setLessons(cache.lessons.map(withCreatedAt));
+      setPassages(withNotes(cache.passages || []));
+      if (typeof cache.termLabel === "string") setTermLabel(cache.termLabel);
+      if (cache.gamesMode) setGamesMode(cache.gamesMode);
+      setInProgress(new Set(cache.lessons.filter((l) => draftHasWork(loadLessonDraft(l.id))).map((l) => l.id)));
+    }
+    load();
   }, []);
 
   const [exam, setExam] = useExam(lessons ? [...lessons, ...passages] : null);
@@ -220,7 +278,8 @@ export default function Home() {
           >
             <span className="big-tab-label">
               {t.label}
-              <span className="big-tab-count">{counts[t.key]}</span>
+              {/* 불러오지 못했으면 0 대신 "–" (0개로 잘못 보이지 않도록) */}
+              <span className="big-tab-count">{(t.key === "analyze" ? passageError && !passages.length : loadError && !lessons.length) ? "–" : counts[t.key]}</span>
             </span>
             <span className="big-tab-desc">{t.desc}</span>
           </button>
@@ -241,9 +300,15 @@ export default function Home() {
       </Link>
 
       <section className="section fade-in" key={`${exam}-${tab}`}>
-        {loadError && tab !== "analyze" ? (
-          <p className="error-text">{loadError}</p>
-        ) : tab === "general" ? (
+        {loadError && (
+          <div className="home-load-error" role="alert">
+            <span>{lessons.length ? "최신 수업 목록을 불러오지 못해서 마지막으로 받은 목록을 보여 주고 있어요." : loadError}</span>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => load()}>
+              다시 불러오기
+            </button>
+          </div>
+        )}
+        {loadError && !lessons.length && tab !== "analyze" ? null : tab === "general" ? (
           <LessonList lessons={general} inProgress={inProgress} emptyText={`${examLabel(exam)} 문법 영작 수업이 아직 없어요.`} />
         ) : tab === "essay" ? (
           <LessonList lessons={essay} inProgress={inProgress} emptyText={`${examLabel(exam)} 논술형 수업이 아직 없어요.`} />
