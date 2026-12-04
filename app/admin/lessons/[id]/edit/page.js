@@ -18,6 +18,7 @@ import LessonForm, { partsToEditable, findWordPartsToEditable, errorPartsToEdita
 import { orderWordsToEditable } from "@/components/OrderQuestionEditor";
 import { summaryPartsToEditable } from "@/components/SummaryQuestionEditor";
 import LoadingDots from "@/components/LoadingDots";
+import { lessonQuestionCount } from "@/lib/summary";
 
 export default function EditLesson() {
   const { id } = useParams();
@@ -63,7 +64,11 @@ export default function EditLesson() {
     try {
       // undefined 값이 하나라도 있으면 Firestore가 저장을 거부하므로 미리 제거합니다.
       const clean = JSON.parse(JSON.stringify(data));
-      await withTimeout(updateDoc(doc(db, "lessons", id), { ...clean, updatedAt: serverTimestamp() }), 20000);
+      await withTimeout(updateDoc(doc(db, "lessons", id), {
+          ...clean,
+          questionCount: lessonQuestionCount({ ...lesson, ...clean }),
+          updatedAt: serverTimestamp(),
+        }), 20000);
       setSaved(true);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {

@@ -41,6 +41,7 @@ Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니�
 - `app/api/*`: generate-questions, generate-essay-questions, generate-translation, generate-underline, generate-dialogue, grade, grade-essay(코드로 조건 사전검사: lib/blankRules.js), grade-error, grade-translation, suggest-base-form, report-error(오류 알림 메일, Resend: Vercel 환경변수 RESEND_API_KEY·ERROR_REPORT_EMAIL). 모두 `maxDuration = 60`, AI JSON은 `lib/aiJson.js`로 파싱.
 - `lib/firestoreRead.js`: 읽기 7초 무응답 시 Firestore 연결 재설정 후 재시도(모바일에서 로딩 멈춤 대응). 서버가 아닌 기기 임시 저장 공간 결과(metadata.fromCache)는 버리고 다시 읽음(빈 목록 → "문제 0개" 버그 방지).
 - 홈(app/page.js)은 수업·지문 목록을 localStorage `home:cache:v1`에 기억해 바로 보여 주고 뒤에서 새로 받음. 글꼴은 app/layout.js의 next/font.
+- 목록 화면(홈·/games)은 `lib/lightRead.js`(Firestore REST runQuery + select)로 필요한 항목만 읽음 → 저장 시 요약 값 함께 저장: lessons.questionCount, passages.preview, games.itemCount (`lib/summary.js`). 관리자 목록(수업·지문·게임)을 열면 빠진 값 자동 채움(backfillSummary). 새 저장 경로를 만들면 요약 값도 같이 저장할 것.
 - `lib/useDragReorder.js`: 수업 목록·지문 즐겨찾기 드래그 정렬. `lib/sortByOrder.js`: 정렬 규칙.
 - `lib/normalizeLesson.js`: 불러온 수업 데이터 기본값 채우기.
 
@@ -48,7 +49,7 @@ Claude Code가 이 저장소에서 작업을 이어갈 때 읽는 파일입니�
 - 요약문 빈칸 표시는 대문자 한 글자 `(A)`만 인정 (`a(n)` 오인 방지). 같은 표시 중복 시 두 번째는 글자로 처리.
 - Firestore는 `undefined` 값을 거부 → 저장 전 `JSON.parse(JSON.stringify(data))`.
 - 복합 인덱스 피하려고 정렬은 대부분 클라이언트에서.
-- README.md에 버전별 변경 내역(v7~v41) 정리되어 있음.
+- README.md에 버전별 변경 내역(v7~v42) 정리되어 있음.
 
 ## 남은 아이디어 (요청 시)
 - 제출 기록이 수천 건 넘으면 제출 현황을 "최근 30일만 불러오기"로 바꾸기 (Firestore 무료 읽기 한도 대비).

@@ -18,6 +18,7 @@ import AdminTopbar from "@/components/AdminTopbar";
 import GameEditor from "@/components/GameEditor";
 import LoadingDots from "@/components/LoadingDots";
 import NotFoundDisplay from "@/components/NotFoundDisplay";
+import { gameItemCount } from "@/lib/summary";
 
 function startExam() {
   const v = loadSitePrefs().exam;
@@ -181,11 +182,11 @@ export default function AdminGameEdit() {
       if (isNew) {
         if (!pendingIdRef.current) pendingIdRef.current = doc(collection(db, "games")).id;
         const newId = pendingIdRef.current;
-        await withTimeout(setDoc(doc(db, "games", newId), { ...clean, order: topOrder(), createdAt: serverTimestamp() }), 20000);
+        await withTimeout(setDoc(doc(db, "games", newId), { ...clean, itemCount: gameItemCount(clean), order: topOrder(), createdAt: serverTimestamp() }), 20000);
         pendingIdRef.current = null;
         router.replace(`/admin/games/${newId}?created=1`);
       } else {
-        await withTimeout(updateDoc(doc(db, "games", id), { ...clean, updatedAt: serverTimestamp() }), 20000);
+        await withTimeout(updateDoc(doc(db, "games", id), { ...clean, itemCount: gameItemCount(clean), updatedAt: serverTimestamp() }), 20000);
         setGame((g) => ({ ...g, ...clean }));
         setSaved(true);
       }

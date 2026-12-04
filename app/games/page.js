@@ -14,6 +14,7 @@ import { GAME_TYPES, levelLabel } from "@/lib/gameScoring";
 import { trackUsage } from "@/lib/usage";
 import ExamSwitch from "@/components/ExamSwitch";
 import LoadingDots from "@/components/LoadingDots";
+import { lightList } from "@/lib/lightRead";
 
 export default function GamesHome() {
   const [games, setGames] = useState(undefined);
@@ -26,11 +27,16 @@ export default function GamesHome() {
     loadSiteSettings().then((d) => setGamesMode(d.gamesMode));
     (async () => {
       try {
-        const snap = await readWithRecovery(() => getDocs(collection(db, "games")));
+        // 제목·종류·문제 수만 받음 (문제 내용은 게임에 들어갈 때 받음)
+        const list = await lightList(
+          "games",
+          ["title", "type", "exam", "level", "order", "hidden", "createdAt", "itemCount"],
+          async () => (await readWithRecovery(() => getDocs(collection(db, "games")))).docs.map((d) => ({ id: d.id, ...d.data() }))
+        );
         setGames(
-          snap.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .filter((g) => !g.hidden && Array.isArray(g.items) && g.items.length > 0)
+          list
+            .map((g) => ({ ...g, itemCount: typeof g.itemCount === "number" ? g.itemCount : Array.isArray(g.items) ? g.items.length : null }))
+            .filter((g) => !g.hidden && g.itemCount !== 0)
             .sort(sortLessons)
         );
       } catch (err) {
@@ -120,7 +126,8 @@ export default function GamesHome() {
                     <div className="home-item-main">
                       <div className="home-item-title">{g.title}</div>
                       <div className="home-item-sub">
-                        {g.type === "battle" ? `레벨 하·중·상 골라서 · 문제 ${g.items.length}개` : `난이도 ${levelLabel(g.level)} · 문제 ${g.items.length}개`}
+                        {g.type === "battle" ? "레벨 하·중·상 골라서" : `난이도 ${levelLabel(g.level)}`}
+                        {g.itemCount != null && ` · 문제 ${g.itemCount}개`}
                       </div>
                     </div>
                     <span className="home-item-go">도전하기</span>

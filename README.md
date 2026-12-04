@@ -655,3 +655,11 @@ AI 채점도 같은 목록을 기준으로 설명 용어를 맞춰서 사용합�
   - 글꼴을 next/font로 사이트와 함께 제공(구글 글꼴 서버에 따로 가지 않음)
   - 홈의 수업·지문 링크 미리 받기(prefetch) 끔
 - QA: 실제 사이트의 공개 데이터(수업 43·지문 35·게임 2)를 에뮬레이터에 넣고 휴대폰·컴퓨터 크기로 140개 화면 열기(오류·가로 넘침·멈춤 없음), 수업 종류별 채점 흐름(문법 영작 28개 전부·논술형·전 지문 영작, AI는 가짜 응답), 페이지 일시 중지 다시 확인
+
+## v42 (목록은 제목만, 내용은 들어갈 때)
+- 홈·게임 목록이 문서 전체(문제·지문 내용) 대신 목록에 필요한 항목만 받음 (lib/lightRead.js: Firestore REST runQuery + select, 보안 규칙 그대로, 실패하면 예전 방식으로 전체 읽기)
+  - 홈 수업: title·category·exam·order·hidden·createdAt·questionCount / 지문: title·exam·order·createdAt·preview / 게임 목록: title·type·exam·level·order·hidden·createdAt·itemCount
+  - 실제 데이터로 측정: 홈 686KB → 45KB, 게임 목록 125KB → 3KB. 수업·지문·게임 내용은 각각 들어갔을 때만 받음
+- 저장할 때 목록용 요약 값을 함께 저장 (lib/summary.js): 수업 questionCount(문제 수), 지문 preview(앞 160자), 게임 itemCount
+  - 예전 것들: 관리자 수업 목록·지문 즐겨찾기·게임 목록을 한 번 열면 없거나 틀린 값을 자동으로 채움. 채워지기 전까지 홈에서 "문제 N개"·지문 미리보기·게임 문제 수만 안 보임
+- 홈 화면 표시가 예전과 같은지 확인: 수업 39개·지문 35개 제목·문제 수·미리보기가 모두 같음 (실제 데이터 기준 계산 43/43 일치)
