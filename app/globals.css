@@ -3434,3 +3434,44 @@ th {
 
 .home-load-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; padding: 10px 14px; border-radius: 10px; background: var(--bad-bg); color: var(--bad); font-size: 14px; }
 .home-load-error .btn { flex-shrink: 0; }
+
+/* ---- 감사 인사 (시험 끝, 오픈소스 안내) ---- */
+.farewell { display: flex; align-items: center; justify-content: center; min-height: 100vh; min-height: 100dvh; padding: 24px; }
+.farewell-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 40px 28px 32px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--paper-raised);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.08);
+  text-align: center;
+}
+.farewell-emoji { margin: 0 0 8px; font-size: 44px; line-height: 1; }
+.farewell-title {
+  margin: 0 0 12px;
+  font-family: "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.farewell-text { margin: 0 0 28px; color: var(--muted); font-size: 16px; line-height: 1.7; word-break: keep-all; }
+.farewell-github {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 20px;
+  border-color: #1f2328;
+  border-radius: 12px;
+  background: #1f2328;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: transform 0.12s ease, opacity 0.2s ease;
+}
+.farewell-github:hover { opacity: 0.9; }
+.farewell-github:active { transform: scale(0.98); }
+.farewell-continue { width: 100%; margin-top: 10px; padding: 12px 20px; border-radius: 12px; }

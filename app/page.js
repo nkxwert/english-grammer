@@ -17,6 +17,7 @@ import { hasBoard, whiteboardKey } from "@/lib/whiteboardStorage";
 import { trackUsage } from "@/lib/usage";
 import { lightList } from "@/lib/lightRead";
 import { passagePreview } from "@/lib/summary";
+import FarewellNotice from "@/components/FarewellNotice";
 
 const TABS = [
   { key: "general", label: "문법 영작", desc: "영작 · 빈칸 · 순서 · 어법" },
@@ -148,7 +149,15 @@ function PassageList({ passages, error }) {
   );
 }
 
+const FAREWELL_KEY = "farewell:continue";
+
 export default function Home() {
+  const [showFarewell, setShowFarewell] = useState(true);
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(FAREWELL_KEY)) setShowFarewell(false);
+    } catch {}
+  }, []);
   const [lessons, setLessons] = useState(undefined); // undefined = 로딩 중
   const [passages, setPassages] = useState([]);
   const [loadError, setLoadError] = useState("");
@@ -234,6 +243,20 @@ export default function Home() {
     if (key === "general") url.searchParams.delete("tab");
     else url.searchParams.set("tab", key);
     window.history.replaceState(null, "", url);
+  }
+
+  // 시험이 끝나서: 처음 들어오면 감사 인사·GitHub 안내 (기존 사이트 이용하기를 누르면 이 창을 닫는 동안 다시 안 나옴)
+  if (showFarewell) {
+    return (
+      <FarewellNotice
+        onContinue={() => {
+          try {
+            sessionStorage.setItem(FAREWELL_KEY, "1");
+          } catch {}
+          setShowFarewell(false);
+        }}
+      />
+    );
   }
 
   if (lessons === undefined) {
