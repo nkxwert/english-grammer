@@ -8,7 +8,7 @@ export default function FarewellNotice({ onContinue }) {
     <main className="farewell fade-in">
       <div className="farewell-card">
         <p className="farewell-emoji" aria-hidden="true">
-          💌
+          🐧
         </p>
         <h1 className="farewell-title">이용해 주셔서 감사합니다</h1>
         <p className="farewell-text">
