@@ -673,3 +673,4 @@ AI 채점도 같은 목록을 기준으로 설명 용어를 맞춰서 사용합�
 
 ## v44 (감사 인사 · 오픈소스 안내)
 - 홈 첫 화면에 감사 인사 창: "이용해 주셔서 감사합니다 / 오픈소스로 배포하니 아래에서 다운로드 받으실 수 있습니다." + "GitHub에서 받기"(저장소로, 새 탭) + "기존 사이트 이용하기"(누르면 원래 홈, 같은 탭에서는 다시 안 나옴 — sessionStorage `farewell:continue`) (components/FarewellNotice.js)
+- MIT 라이선스(LICENSE, package.json license) 추가, 감사 인사 아이콘 💌 → 🐧
