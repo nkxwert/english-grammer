@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import { readJson } from "@/lib/readJson";
 import { appealPrompt } from "@/lib/appeal";
 import { rateLimit } from "@/lib/rateLimit";
-import { callAI } from "@/lib/aiClient";
+import { callAIJson } from "@/lib/aiGrade";
 import { checkHardConstraints } from "@/lib/blankRules";
-import { parseAiJson, normalizeFeedback } from "@/lib/aiJson";
+import { normalizeFeedback, hasEnglish, NOT_ENGLISH_MSG, quoteAnswer } from "@/lib/aiJson";
 
 export const maxDuration = 60;
 
@@ -45,7 +45,7 @@ ${korean ? "- 우리말의 의미를 정확히 전달했는가\n" : ""}- "글에
     const passagesText = passage2
       ? `<가>:\n${passage}\n\n<나>:\n${passage2}`
       : `글 전문:\n${passage}`;
-    const userPrompt = `${passagesText}\n\n${summaryText ? `빈칸이 들어간 요약문/표/대화문:\n${summaryText}\n\n` : ""}채점할 빈칸: (${marker})\n조건:\n${(conditions || []).map((c) => `- ${c}`).join("\n") || "- (없음)"}\n${wordBank && wordBank.length ? `<보기>: ${wordBank.join(", ")}\n` : ""}모범 답안(참고용): ${answer}\n학생 답안: ${studentAnswer}`;
+    const userPrompt = `${passagesText}\n\n${summaryText ? `빈칸이 들어간 요약문/표/대화문:\n${summaryText}\n\n` : ""}채점할 빈칸: (${marker})\n조건:\n${(conditions || []).map((c) => `- ${c}`).join("\n") || "- (없음)"}\n${wordBank && wordBank.length ? `<보기>: ${wordBank.join(", ")}\n` : ""}모범 답안(참고용): ${answer}\n학생 답안: ${quoteAnswer(studentAnswer)}`;
     return { systemPrompt, userPrompt };
   }
 
@@ -68,7 +68,7 @@ ${korean ? "- 우리말의 의미를 정확히 전달했는가\n" : ""}- "글에
   "explanation": "정답 단어와 같은지, 형태가 문맥에 맞는지 한국어로 설명 (2~3문장)",
   "suggestion": "틀렸다면 올바른 답 예시. 맞았다면 빈 문자열"
 }`;
-    const userPrompt = `본문(빈칸은 ___로 표시):\n${passage}\n\n본문에서 찾아야 할 정답 단어(원래 형태): ${answer}\n학생 답안: ${studentAnswer}`;
+    const userPrompt = `본문(빈칸은 ___로 표시):\n${passage}\n\n본문에서 찾아야 할 정답 단어(원래 형태): ${answer}\n학생 답안: ${quoteAnswer(studentAnswer)}`;
     return { systemPrompt, userPrompt };
   }
 
@@ -93,7 +93,7 @@ ${korean ? "- 우리말의 의미를 정확히 전달했는가\n" : ""}- "글에
   "explanation": "의미가 맞는지, 조건을 지켰는지 한국어로 구체적으로 설명 (2~4문장)",
   "suggestion": "틀렸다면 올바른 답안 예시. 맞았다면 빈 문자열"
 }`;
-  const userPrompt = `앞부분: ${before || "(없음)"}\n한국어(영작할 부분): ${korean}\n뒷부분: ${after || "(없음)"}\n조건:\n${(conditions || []).map((c) => `- ${c}`).join("\n") || "- (없음)"}\n${Array.isArray(wordBank) && wordBank.length ? `<보기> (모두 사용해야 함): ${wordBank.join(", ")}\n` : ""}모범 답안(참고용): ${answer}\n학생 답안: ${studentAnswer}`;
+  const userPrompt = `앞부분: ${before || "(없음)"}\n한국어(영작할 부분): ${korean}\n뒷부분: ${after || "(없음)"}\n조건:\n${(conditions || []).map((c) => `- ${c}`).join("\n") || "- (없음)"}\n${Array.isArray(wordBank) && wordBank.length ? `<보기> (모두 사용해야 함): ${wordBank.join(", ")}\n` : ""}모범 답안(참고용): ${answer}\n학생 답안: ${quoteAnswer(studentAnswer)}`;
   return { systemPrompt, userPrompt };
 }
 
@@ -109,6 +109,9 @@ export async function POST(request) {
 
     if (!["summary", "findword", "condition"].includes(type) || !studentAnswer) {
       return NextResponse.json({ error: "필수 항목이 누락되었습니다." }, { status: 400 });
+    }
+    if (!hasEnglish(studentAnswer)) {
+      return NextResponse.json({ score: 0, isCorrect: false, explanation: NOT_ENGLISH_MSG, suggestion: String(body.answer || "").slice(0, 500) });
     }
 
     // 단어 수/첫 단어/<보기> 사용 같은 딱 떨어지는 조건은 AI 대신 코드로 정확히 검사합니다.
@@ -136,8 +139,7 @@ export async function POST(request) {
     }
 
     const { systemPrompt, userPrompt } = buildPrompt(type, body);
-    const rawText = await callAI(systemPrompt, userPrompt + appealPrompt(body.appeal), { maxTokens: 900 });
-    const feedback = parseAiJson(rawText);
+    const { data: feedback, raw: rawText } = await callAIJson(systemPrompt, userPrompt + appealPrompt(body.appeal), { maxTokens: 900 });
     if (!feedback) {
       console.error("JSON parse failed:", rawText);
       return NextResponse.json({ error: "채점 결과를 해석하지 못했습니다.", raw: rawText }, { status: 502 });

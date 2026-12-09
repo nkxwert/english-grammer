@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { readJson } from "@/lib/readJson";
 import { appealPrompt } from "@/lib/appeal";
 import { rateLimit } from "@/lib/rateLimit";
-import { callAI, getAiSettings } from "@/lib/aiClient";
+import { getAiSettings } from "@/lib/aiClient";
+import { callAIJson } from "@/lib/aiGrade";
 import { GRAMMAR_CATEGORIES } from "@/lib/grammarCategories";
-import { parseAiJson, normalizeFeedback } from "@/lib/aiJson";
+import { normalizeFeedback, hasEnglish, NOT_ENGLISH_MSG, quoteAnswer } from "@/lib/aiJson";
 
 export const maxDuration = 60;
 
@@ -19,6 +20,10 @@ export async function POST(request) {
 
     if (!korean || !modelAnswer || !studentAnswer) {
       return NextResponse.json({ error: "필수 항목이 누락되었습니다." }, { status: 400 });
+    }
+    // 영어 글자가 없는 답(한글·기호만)은 AI 없이 바로 오답
+    if (!hasEnglish(studentAnswer)) {
+      return NextResponse.json({ score: 0, isCorrect: false, explanation: NOT_ENGLISH_MSG, suggestion: String(modelAnswer) });
     }
 
     const settings = await getAiSettings();
@@ -73,10 +78,9 @@ ${gradingCriteria}
 목표 문법 카테고리: ${grammarCategory || "(별도 지정 없음)"}
 문법 세부 설명(참고용): ${grammarDetail || "(없음)"}
 모범 답안(영어, 채점의 진짜 기준): ${modelAnswer}
-학생 답안: ${studentAnswer}`;
+학생 답안: ${quoteAnswer(studentAnswer)}`;
 
-    const rawText = await callAI(systemPrompt, userPrompt + appealPrompt(body.appeal), { maxTokens: 900, cacheSystem: true });
-    const feedback = parseAiJson(rawText);
+    const { data: feedback, raw: rawText } = await callAIJson(systemPrompt, userPrompt + appealPrompt(body.appeal), { maxTokens: 900, cacheSystem: true });
     if (!feedback) {
       console.error("JSON parse failed:", rawText);
       return NextResponse.json({ error: "채점 결과를 해석하지 못했습니다.", raw: rawText }, { status: 502 });

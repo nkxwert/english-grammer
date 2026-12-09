@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { readJson } from "@/lib/readJson";
 import { appealPrompt } from "@/lib/appeal";
 import { rateLimit } from "@/lib/rateLimit";
-import { callAI } from "@/lib/aiClient";
-import { parseAiJson, normalizeFeedback } from "@/lib/aiJson";
+import { callAIJson } from "@/lib/aiGrade";
+import { normalizeFeedback, hasEnglish, NOT_ENGLISH_MSG, quoteAnswer } from "@/lib/aiJson";
 
 function norm(s) {
   return String(s || "")
@@ -27,6 +27,9 @@ export async function POST(request) {
 
     if (!sentence || !wrong || !correct || !studentAnswer) {
       return NextResponse.json({ error: "필수 항목이 누락되었습니다." }, { status: 400 });
+    }
+    if (!hasEnglish(studentAnswer)) {
+      return NextResponse.json({ score: 0, isCorrect: false, explanation: NOT_ENGLISH_MSG, suggestion: String(correct) });
     }
 
     // 모범 답안과 똑같거나, 틀린 표현을 그대로 다시 쓴 경우는 AI 없이 바로 채점합니다.
@@ -68,10 +71,9 @@ export async function POST(request) {
     const userPrompt = `전체 문장(밑줄 친 부분이 원래 어법상 틀린 표현): ${sentence}
 밑줄 친(틀린) 표현: ${wrong}
 모범 답안(참고용): ${correct}
-${explanation ? `문법 설명(참고용): ${explanation}\n` : ""}학생이 고쳐 쓴 표현: ${studentAnswer}`;
+${explanation ? `문법 설명(참고용): ${explanation}\n` : ""}학생이 고쳐 쓴 표현: ${quoteAnswer(studentAnswer)}`;
 
-    const rawText = await callAI(systemPrompt, userPrompt + appealPrompt(body.appeal), { maxTokens: 800 });
-    const feedback = parseAiJson(rawText);
+    const { data: feedback, raw: rawText } = await callAIJson(systemPrompt, userPrompt + appealPrompt(body.appeal), { maxTokens: 800 });
     if (!feedback) {
       console.error("JSON parse failed:", rawText);
       return NextResponse.json({ error: "채점 결과를 해석하지 못했습니다.", raw: rawText }, { status: 502 });

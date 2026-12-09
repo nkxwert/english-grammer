@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { readJson } from "@/lib/readJson";
 import { appealPrompt } from "@/lib/appeal";
 import { rateLimit } from "@/lib/rateLimit";
-import { callAI, getAiSettings } from "@/lib/aiClient";
-import { parseAiJson, toBool, toScore } from "@/lib/aiJson";
+import { getAiSettings } from "@/lib/aiClient";
+import { callAIJson } from "@/lib/aiGrade";
+import { toBool, toScore, hasEnglish, NOT_ENGLISH_MSG, quoteAnswer } from "@/lib/aiJson";
 import { TRANSLATION_ERROR_TYPES, normalizeErrorType } from "@/lib/translationErrors";
 
 export const maxDuration = 60;
@@ -32,6 +33,16 @@ export async function POST(request) {
     const next = String(body.next || "").trim().slice(0, 600);
     if (!korean || !english || !studentAnswer) {
       return NextResponse.json({ error: "필수 항목이 누락되었습니다." }, { status: 400 });
+    }
+    // 영어 글자가 없는 답(한글·기호만)은 AI 없이 바로 오답
+    if (!hasEnglish(studentAnswer)) {
+      return NextResponse.json({
+        score: 0,
+        isCorrect: false,
+        errors: [{ type: "뜻이 다름", wrong: studentAnswer.slice(0, 200), fix: english.slice(0, 200), note: NOT_ENGLISH_MSG }],
+        corrected: english,
+        explanation: NOT_ENGLISH_MSG,
+      });
     }
 
     // 원문과 똑같으면 AI 없이 바로 정답
@@ -67,10 +78,9 @@ ${lenient
 }`;
     const userPrompt = `${prev ? `(앞 문장 원문, 참고용) ${prev}\n` : ""}${next ? `(뒤 문장 원문, 참고용) ${next}\n` : ""}한국어 번역: ${korean}
 원문(모범 답안): ${english}
-학생 영작: ${studentAnswer}`;
+학생 영작: ${quoteAnswer(studentAnswer)}`;
 
-    const rawText = await callAI(systemPrompt, userPrompt + appealPrompt(body.appeal), { maxTokens: 1500 });
-    const fb = parseAiJson(rawText);
+    const { data: fb, raw: rawText } = await callAIJson(systemPrompt, userPrompt + appealPrompt(body.appeal), { maxTokens: 1500 });
     if (!fb) {
       console.error("JSON parse failed:", rawText);
       return NextResponse.json({ error: "채점 결과를 해석하지 못했습니다.", raw: rawText }, { status: 502 });
